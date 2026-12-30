@@ -1,0 +1,9 @@
+[package]
+name = "cfg-decompiler"
+version = "0.1.0"
+edition = "2021"
+license = "MIT"
+
+[dependencies]
+evmole = "=0.10.2"
+alloy-primitives = "1"
