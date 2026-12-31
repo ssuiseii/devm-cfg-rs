@@ -15,63 +15,64 @@ event Transfer(address,address,uint256);
 event Withdrawal(address,uint256);
 
 function name() view // selector 0x06fdde03 {
-    require(!msg.value);
     var_0 = internal_0();
-    while (phi_f1_9 < mload(var_0)) {
+    var_2 = 0;
+    while (var_2 < mload(var_0)) {
+        var_2 = phi_fa_10 + 32;
     }
+    var_1 = mload(var_0) + 32 + 32 + free_mem;
     if (mload(var_0) & 31 != 0) {
+        var_1 = 32 + mload(var_0) + 32 + 32 + free_mem - (mload(var_0) & 31);
     }
-    return mem[mload(64)..mload(64) + phi_139_3 - mload(64)]; // return data not recovered
+    return mem[free_mem..free_mem + var_1 - free_mem]; // return data not recovered
+    // unresolved phi origins: phi_fa_10
 }
 
 function approve(address arg_0, uint256 arg_1) // selector 0x095ea7b3 {
-    require(!msg.value);
     var_0 = internal_1(address(arg_0), arg_1);
     return var_0 != 0;
 }
 
 function totalSupply() view // selector 0x18160ddd {
-    require(!msg.value);
-    var_0 = internal_2();
+    var_0 = balance(address(address(this)));
     return var_0;
 }
 
 function transferFrom(address arg_0, address arg_1, uint256 arg_2) // selector 0x23b872dd {
-    require(!msg.value);
     var_0 = internal_3(address(arg_0), address(arg_1), arg_2);
     return var_0 != 0;
 }
 
 function withdraw(uint256 arg_0) // selector 0x2e1a7d4d {
-    require(!msg.value);
     internal_4(arg_0);
     return;
 }
 
 function decimals() view // selector 0x313ce567 {
-    require(!msg.value);
-    var_0 = internal_5();
+    var_0 = uint8(storage_2 / 256 ** 0);
     return uint8(uint8(var_0));
 }
 
 function balanceOf(address arg_0) view // selector 0x70a08231 {
-    require(!msg.value);
-    var_0 = internal_6(address(arg_0));
+    var_0 = storage_3[(address(arg_0))];
     return var_0;
 }
 
 function symbol() view // selector 0x95d89b41 {
-    require(!msg.value);
     var_0 = internal_7();
-    while (phi_31a_9 < mload(var_0)) {
+    var_1 = 0;
+    while (var_1 < mload(var_0)) {
+        var_1 = phi_323_10 + 32;
     }
+    var_2 = mload(var_0) + 32 + 32 + free_mem;
     if (mload(var_0) & 31 != 0) {
+        var_2 = 32 + mload(var_0) + 32 + 32 + free_mem - (mload(var_0) & 31);
     }
-    return mem[mload(64)..mload(64) + phi_362_3 - mload(64)]; // return data not recovered
+    return mem[free_mem..free_mem + var_2 - free_mem]; // return data not recovered
+    // unresolved phi origins: phi_323_10
 }
 
 function transfer(address arg_0, uint256 arg_1) // selector 0xa9059cbb {
-    require(!msg.value);
     var_0 = internal_8(address(arg_0), arg_1);
     return var_0 != 0;
 }
@@ -82,8 +83,7 @@ function deposit() payable // selector 0xd0e30db0 {
 }
 
 function allowance(address arg_0, address arg_1) view // selector 0xdd62ed3e {
-    require(!msg.value);
-    var_0 = internal_10(address(arg_0), address(arg_1));
+    var_0 = storage_4[(address(arg_0))][(address(arg_1))];
     return var_0;
 }
 
@@ -92,14 +92,17 @@ function internal_0() internal returns (uint256) {
     if ((256 * !(storage_0 & 1) - 1 & storage_0) / 2 != 0) {
         if (31 < (256 * !(storage_0 & 1) - 1 & storage_0) / 2) {
             var_0 = keccak256(0);
+            var_1 = 32 + free_mem;
             label_0x556:
-            if (32 + mload(64) + (256 * !(storage_0 & 1) - 1 & storage_0) / 2 > 32 + phi_556_5) {
+            var_2 = 32 + var_1;
+            var_1 = var_2;
+            if (32 + free_mem + (256 * !(storage_0 & 1) - 1 & storage_0) / 2 > 32 + var_1) {
                 goto label_0x556;
             }
         } else {
         }
     }
-    return (mload(64));
+    return (free_mem);
 }
 
 // internal function at 0x57b
@@ -109,17 +112,14 @@ function internal_1(uint256 param_0, uint256 param_1) internal returns (uint256)
     return (1);
 }
 
-// internal function at 0x66d
-function internal_2() internal returns (uint256) {
-    return (balance(address(address(this))));
-}
-
 // internal function at 0x68c
 function internal_3(uint256 param_0, uint256 param_1, uint256 param_2) internal returns (uint256) {
     require(storage_3[address(param_0)] >= param_2);
+    var_0 = address(param_0) != msg.sender;
     if (address(param_0) != msg.sender) {
+        var_0 = storage_4[address(param_0)][msg.sender] != 0xffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffff;
     }
-    if (!phi_7b4_1) {
+    if (!var_0) {
         storage_3[address(param_0)] = storage_3[address(param_0)] - param_2;
         storage_3[address(param_1)] = storage_3[address(param_1)] + param_2;
         emit Transfer(indexed: address(param_0), indexed: address(param_1), param_2);
@@ -144,29 +144,22 @@ function internal_4(uint256 param_0) internal {
     return;
 }
 
-// internal function at 0xb05
-function internal_5() internal returns (uint256) {
-    return (uint8(storage_2 / 256 ** 0));
-}
-
-// internal function at 0xb18
-function internal_6(uint256 param_0) internal returns (uint256) {
-    return (storage_3[param_0]);
-}
-
 // internal function at 0xb30
 function internal_7() internal returns (uint256) {
     if ((256 * !(storage_1 & 1) - 1 & storage_1) / 2 != 0) {
         if (31 < (256 * !(storage_1 & 1) - 1 & storage_1) / 2) {
             var_0 = keccak256(1);
+            var_1 = 32 + free_mem;
             label_0xba9:
-            if (32 + mload(64) + (256 * !(storage_1 & 1) - 1 & storage_1) / 2 > 32 + phi_ba9_5) {
+            var_2 = 32 + var_1;
+            var_1 = var_2;
+            if (32 + free_mem + (256 * !(storage_1 & 1) - 1 & storage_1) / 2 > 32 + var_1) {
                 goto label_0xba9;
             }
         } else {
         }
     }
-    return (mload(64));
+    return (free_mem);
 }
 
 // internal function at 0xbce
@@ -180,10 +173,5 @@ function internal_9() internal {
     storage_3[msg.sender] = storage_3[msg.sender] + msg.value;
     emit Deposit(indexed: msg.sender, msg.value);
     return;
-}
-
-// internal function at 0xbe3
-function internal_10(uint256 param_0, uint256 param_1) internal returns (uint256) {
-    return (storage_4[param_0][param_1]);
 }
 

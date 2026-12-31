@@ -12,6 +12,7 @@
 
 pub mod dict;
 pub mod expr;
+pub mod surface;
 
 use alloy_primitives::U256;
 use expr::{as_const, bin, func, is_const, konst, negate, render, render_cond, un, var, E, Expr};
@@ -105,6 +106,7 @@ pub struct StorageRecord {
 }
 
 pub struct Frontend {
+    pub code: Vec<u8>,
     pub functions: Vec<FunctionInfo>,
     pub storage: Vec<StorageRecord>,
     pub blocks: BTreeMap<usize, Block>,
@@ -188,6 +190,7 @@ pub fn frontend(code: &[u8]) -> Frontend {
         .map(|i| i.pc)
         .collect();
     Frontend {
+        code: code.to_vec(),
         functions,
         storage,
         blocks,
@@ -217,6 +220,9 @@ pub enum Stmt {
     Stop,
     SelfDestruct(E),
     Comment(String),
+    /// A line inlined from a classified compiler helper, already
+    /// rendered with call-site arguments substituted.
+    Raw(String),
 }
 
 #[derive(Clone, Debug, PartialEq)]
@@ -282,6 +288,369 @@ pub struct FuncOut {
     pub unstructured: Vec<String>,
 }
 
+
+/// Semantic classification of an internal function that is really
+/// compiler plumbing. Only shapes that can be inlined without
+/// guessing are classified; everything else stays a named internal
+/// function in the output.
+#[derive(Clone, Debug, PartialEq)]
+enum HelperKind {
+    /// Allocator or cleanup stub with no visible effect.
+    NoOp,
+    /// Reverts unless a condition on its inputs holds.
+    RevertGuard { cond: String },
+    /// Straight-line pure body: optional require/assignment lines
+    /// plus a return expression, all in input-slot form.
+    Linear {
+        lines: Vec<String>,
+        return_expr: Option<String>,
+    },
+    /// ABI-decodes a tuple argument into memory and returns the
+    /// memory pointer; reads through the pointer are the argument
+    /// words themselves.
+    DecodePtr { arg_words: Vec<String> },
+    /// Checked arithmetic: every branch either reverts with a
+    /// panic or reaches the same return expression. The operator
+    /// at source level implies the panic guard, so the call site
+    /// reads as the plain expression.
+    CheckedArith { return_expr: String },
+    /// Dynamic bytes/string calldata decode: guards plus a return
+    /// of (data pointer, length) read from calldata.
+    DecodeBytes { return_expr: String },
+    /// Pure if/else returning one expression per side, or a
+    /// decoding guard in front of a single return. Inlines as a
+    /// conditional expression or the plain return value.
+    PureBranch { return_expr: String },
+    Other,
+}
+
+fn line_has_side_effect(line: &str) -> bool {
+    let t = line.trim();
+    if t.contains(".call")
+        || t.contains(".staticcall")
+        || t.contains(".delegatecall")
+        || t.contains(".callcode")
+        || t.starts_with("emit ")
+        || t.starts_with("log(")
+        || t.starts_with("selfdestruct")
+        || t.contains("create(")
+        || t.contains("create2(")
+        || t.starts_with("tstore(")
+    {
+        return true;
+    }
+    // Assignment to storage rather than to a local variable.
+    if let Some((lhs, _)) = t.split_once(" = ") {
+        let lhs = lhs.trim();
+        if lhs.starts_with("storage") {
+            return true;
+        }
+    }
+    false
+}
+
+fn classify_helper(lines: &[String], returns: usize) -> HelperKind {
+    let body: Vec<String> = lines
+        .iter()
+        .map(|l| l.trim().to_string())
+        .filter(|l| !l.is_empty() && !l.starts_with("//"))
+        .collect();
+    if body.iter().all(|l| l == "return;") {
+        return HelperKind::NoOp;
+    }
+    if body.iter().any(|l| line_has_side_effect(l)) {
+        return HelperKind::Other;
+    }
+    // ABI tuple decode returning the free-memory pointer.
+    if returns == 1
+        && body
+            .iter()
+            .any(|l| l == "return (mload(64));" || l == "return mload(64);" || l == "return (free_mem);" || l == "return free_mem;")
+        && body
+            .iter()
+            .filter(|l| l.starts_with("return"))
+            .all(|l| {
+                l == "return (mload(64));" || l == "return mload(64);" || l == "return (free_mem);" || l == "return free_mem;" || l == "return;"
+            })
+        && body.iter().any(|l| {
+            l.contains("arg_") || l.contains("calldataload") || l.contains("msg.data.length")
+        })
+        && !body.iter().any(|l| l.contains("storage"))
+    {
+        let mut words: Vec<String> = Vec::new();
+        for line in &body {
+            let mut rest = line.as_str();
+            while let Some(pos) = rest.find("arg_") {
+                let tail = &rest[pos..];
+                let end = tail
+                    .find(|c: char| !(c.is_ascii_alphanumeric() || c == '_' || c == '.'))
+                    .unwrap_or(tail.len());
+                let word = tail[..end].trim_end_matches('.').to_string();
+                if !words.contains(&word) {
+                    words.push(word);
+                }
+                rest = &tail[end.max(1)..];
+            }
+        }
+        if !words.is_empty() {
+            return HelperKind::DecodePtr { arg_words: words };
+        }
+    }
+    // Revert guard: one conditional whose taken side reverts
+    // (possibly after building revert data) and whose other side
+    // returns. The condition must be stated over inputs directly.
+    if returns == 0 {
+        if let Some(first) = body.first() {
+            if first.starts_with("if (") && first.ends_with(") {") {
+                let cond = first[4..first.len() - 3].to_string();
+                let cond_ok = !cond.contains("var_") && !cond.contains("phi_");
+                let reverts = body.iter().filter(|l| l.contains("revert")).count();
+                let returns_plain = body.iter().any(|l| l == "return;");
+                if cond_ok && reverts >= 1 && returns_plain {
+                    // if (!c) revert else return  ==  require(c)
+                    // if (c) revert else return   ==  require(!c)
+                    let required = if let Some(inner) = cond.strip_prefix('!') {
+                        inner.trim().to_string()
+                    } else {
+                        format!("!({cond})")
+                    };
+                    return HelperKind::RevertGuard { cond: required };
+                }
+            }
+        }
+    }
+    // Checked arithmetic with panic branches.
+    if returns == 1
+        && body.iter().any(|l| l.contains("Panic("))
+        && body.iter().all(|l| {
+            !line_has_side_effect(l)
+                && !l.contains("storage")
+                && !l.contains("mload")
+                && !l.contains("goto")
+                && !l.contains("label_")
+                && !l.contains("internal_")
+        })
+    {
+        let return_exprs: Vec<String> = body
+            .iter()
+            .filter_map(|l| {
+                l.strip_prefix("return (")
+                    .and_then(|x| x.strip_suffix(");"))
+                    .map(|x| x.to_string())
+                    .or_else(|| {
+                        l.strip_prefix("return ")
+                            .and_then(|x| x.strip_suffix(';'))
+                            .map(|x| x.to_string())
+                    })
+            })
+            .collect();
+        let reverts_ok = body
+            .iter()
+            .filter(|l| l.contains("revert"))
+            .all(|l| l.contains("Panic("));
+        // A return expression reading a phi variable would lose
+        // the phi assignments, which live in predecessor blocks
+        // of the helper region, when inlined at a call site.
+        if return_exprs.len() == 1
+            && reverts_ok
+            && phi_tokens(&return_exprs[0]).is_empty()
+        {
+            return HelperKind::CheckedArith {
+                return_expr: return_exprs[0].clone(),
+            };
+        }
+    }
+    // Dynamic bytes decode: return (ptr + 32, calldataload(ptr)).
+    if returns == 2
+        && body.iter().all(|l| {
+            !line_has_side_effect(l) && !l.contains("storage") && !l.contains("phi_")
+        })
+    {
+        if let Some(last) = body.last() {
+            if last.contains("calldataload(") && last.starts_with("return (") {
+                if let Some(inner) = last
+                    .strip_prefix("return (")
+                    .and_then(|x| x.strip_suffix(");"))
+                {
+                    return HelperKind::DecodeBytes {
+                        return_expr: inner.to_string(),
+                    };
+                }
+            }
+        }
+    }
+    // Pure branch / decode guard: no side effects, no storage
+    // writes, every path returns or reverts without a reason.
+    if returns == 1
+        && body.iter().all(|l| {
+            !line_has_side_effect(l)
+                && !l.contains("goto")
+                && !l.contains("label_")
+                && !l.contains("internal_")
+                && !l.contains("phi_")
+        })
+        && body.iter().any(|l| l.starts_with("if (") || l.starts_with("require("))
+    {
+        let mut returns_found: Vec<String> = Vec::new();
+        let mut cond: Option<String> = None;
+        let mut ok = true;
+        for line in &body {
+            if let Some(inner) = line
+                .strip_prefix("return (")
+                .and_then(|x| x.strip_suffix(");"))
+                .or_else(|| {
+                    line.strip_prefix("return ")
+                        .and_then(|x| x.strip_suffix(';'))
+                })
+            {
+                returns_found.push(inner.to_string());
+            } else if line.starts_with("if (") && line.ends_with(") {") {
+                if cond.is_some() {
+                    ok = false;
+                }
+                cond = Some(line[4..line.len() - 3].to_string());
+            } else if line == "} else {" || line == "}" || line == "revert();" {
+            } else if line.starts_with("require(") {
+                // Decoding/validation guard: implied at source level.
+            } else {
+                ok = false;
+            }
+        }
+        if ok {
+            match (cond, returns_found.len()) {
+                (Some(cond), 2) => {
+                    return HelperKind::PureBranch {
+                        return_expr: format!(
+                            "({cond}) ? ({}) : ({})",
+                            returns_found[0], returns_found[1]
+                        ),
+                    };
+                }
+                (None, 1) => {
+                    return HelperKind::PureBranch {
+                        return_expr: returns_found[0].clone(),
+                    };
+                }
+                (Some(_), 1) => {
+                    // Guarded decode: the other side reverts.
+                    return HelperKind::PureBranch {
+                        return_expr: returns_found[0].clone(),
+                    };
+                }
+                _ => {}
+            }
+        }
+    }
+    // Straight-line pure body.
+    let structured = body.iter().any(|l| {
+        l.starts_with("if ")
+            || l.starts_with("if(")
+            || l.starts_with("while")
+            || l.starts_with("goto")
+            || l.starts_with("label_")
+            || l.starts_with('}')
+    });
+    if !structured && !body.is_empty() && body.len() <= 16 {
+        let last = body.last().unwrap();
+        let return_expr = if last == "return;" {
+            Some(None)
+        } else if let Some(inner) = last
+            .strip_prefix("return (")
+            .and_then(|s| s.strip_suffix(");"))
+        {
+            Some(Some(inner.to_string()))
+        } else if let Some(inner) = last
+            .strip_prefix("return ")
+            .and_then(|s| s.strip_suffix(';'))
+        {
+            Some(Some(inner.to_string()))
+        } else {
+            None
+        };
+        if let Some(return_expr) = return_expr {
+            let mut lines = Vec::new();
+            let mut ok = true;
+            let mut assigned_phi: BTreeSet<String> = BTreeSet::new();
+            for line in &body[..body.len() - 1] {
+                if line.starts_with("require(") {
+                    // Checked-arithmetic panic guards are implied
+                    // by the operator at source level; other
+                    // requires carry contract meaning and stay.
+                    if line.contains("Panic(17)") || line.contains("Panic(18)") {
+                        continue;
+                    }
+                    lines.push(line.clone());
+                } else if line.contains(" = ")
+                    && (line.starts_with("var_")
+                        || line.starts_with("phi_")
+                        || line.starts_with('('))
+                {
+                    if line.contains("internal_") {
+                        ok = false;
+                        break;
+                    }
+                    for token in phi_tokens(line) {
+                        if line.starts_with(&format!("{token} =")) {
+                            assigned_phi.insert(token);
+                        }
+                    }
+                    lines.push(line.clone());
+                } else {
+                    ok = false;
+                    break;
+                }
+            }
+            // A phi read without an assignment inside the template
+            // would lose its origin when inlined.
+            if ok {
+                let mut all = lines.join("\n");
+                if let Some(expr) = &return_expr {
+                    all.push_str(expr);
+                }
+                if phi_tokens(&all)
+                    .iter()
+                    .any(|t| !assigned_phi.contains(t))
+                {
+                    ok = false;
+                }
+            }
+            if ok {
+                return HelperKind::Linear {
+                    lines,
+                    return_expr,
+                };
+            }
+        }
+    }
+    HelperKind::Other
+}
+
+/// Input slots referenced by a helper template, as slot indices
+/// where in0 is the topmost (last) call argument.
+fn template_inputs(text: &str) -> BTreeSet<usize> {
+    let bytes = text.as_bytes();
+    let mut out = BTreeSet::new();
+    let mut i = 0;
+    while i + 2 < bytes.len() {
+        if &text[i..i + 2] == "in"
+            && bytes[i + 2].is_ascii_digit()
+            && (i == 0 || !(bytes[i - 1].is_ascii_alphanumeric() || bytes[i - 1] == b'_'))
+        {
+            let mut j = i + 2;
+            while j < bytes.len() && bytes[j].is_ascii_digit() {
+                j += 1;
+            }
+            if let Ok(k) = text[i + 2..j].parse::<usize>() {
+                out.insert(k);
+            }
+            i = j;
+        } else {
+            i += 1;
+        }
+    }
+    out
+}
+
 pub struct Decompiler {
     fe: Frontend,
     /// Internal function entry pc -> index into internal list.
@@ -290,6 +659,8 @@ pub struct Decompiler {
     internal_in_progress: HashSet<usize>,
     internal_funcs: Vec<FuncOut>,
     internal_call_args: HashMap<usize, usize>,
+    helper_kinds: HashMap<usize, HelperKind>,
+    decode_ptrs: HashMap<String, Vec<String>>,
     used_storage: BTreeSet<String>,
     used_events: BTreeSet<String>,
     var_counter: usize,
@@ -304,6 +675,8 @@ impl Decompiler {
             internal_in_progress: HashSet::new(),
             internal_funcs: Vec::new(),
             internal_call_args: HashMap::new(),
+            helper_kinds: HashMap::new(),
+            decode_ptrs: HashMap::new(),
             used_storage: BTreeSet::new(),
             used_events: BTreeSet::new(),
             var_counter: 0,
@@ -342,13 +715,44 @@ impl Decompiler {
             }
             out.push_str("}\n\n");
         }
-        let internal = std::mem::take(&mut self.internal_funcs);
+        // Internal definitions whose call sites were all inlined
+        // are dropped, iteratively, since dropping one can orphan
+        // helpers only it referenced.
+        let mut internal = std::mem::take(&mut self.internal_funcs);
+        loop {
+            let mut referenced: BTreeSet<String> = BTreeSet::new();
+            let mut scan = |lines: &[String]| {
+                for line in lines {
+                    let mut rest = line.as_str();
+                    while let Some(pos) = rest.find("internal_") {
+                        let tail = &rest[pos..];
+                        let end = tail
+                            .find(|c: char| !(c.is_ascii_alphanumeric() || c == '_'))
+                            .unwrap_or(tail.len());
+                        referenced.insert(tail[..end].to_string());
+                        rest = &tail[end.max(1)..];
+                    }
+                }
+            };
+            for f in &funcs {
+                scan(&f.lines);
+            }
+            for f in &internal {
+                scan(&f.lines);
+            }
+            let before = internal.len();
+            internal.retain(|f| referenced.contains(&f.name));
+            if internal.len() == before {
+                break;
+            }
+        }
         for f in &internal {
-            let params = self
+            let args_max = self
                 .internal_call_args
                 .get(&f.entry)
                 .copied()
-                .unwrap_or(f.params);
+                .unwrap_or(0);
+            let params = args_max.max(f.params);
             let param_list: Vec<String> =
                 (0..params).map(|i| format!("uint256 param_{i}")).collect();
             let ret_list = if f.returns == 0 {
@@ -369,7 +773,7 @@ impl Decompiler {
                 param_list.join(", ")
             ));
             for line in renumber_vars(&f.lines) {
-                out.push_str(&rename_inputs(&line, params));
+                out.push_str(&rename_inputs(&line, args_max, params));
                 out.push('\n');
             }
             out.push_str("}\n\n");
@@ -386,7 +790,7 @@ impl Decompiler {
             out.push_str("}\n\n");
         }
         }
-        out
+        surface::recover_surface(&out)
     }
 
     fn storage_decls(&self) -> String {
@@ -411,6 +815,212 @@ impl Decompiler {
             }
         }
         out
+    }
+
+
+    /// Stack left by the dispatcher at a public entry point.
+    /// Compilers leave different residue there (a zero word under
+    /// the selector, just the selector, and so on) and function
+    /// bodies read it, so it is derived by simulating the
+    /// dispatcher prefix with the selector known rather than
+    /// guessed. Any shape the simulation cannot prove yields an
+    /// empty seed, never an invented one.
+    fn dispatcher_stack(&self, selector: [u8; 4], offset: usize) -> Vec<E> {
+        let sel = U256::from(u32::from_be_bytes(selector));
+        let by_pc: std::collections::HashMap<usize, &Instr> =
+            self.fe.instrs.iter().map(|i| (i.pc, i)).collect();
+        let mut stack: Vec<E> = Vec::new();
+        let mut pc = 0usize;
+        for _ in 0..20_000 {
+            if pc == offset {
+                return stack;
+            }
+            let Some(instr) = by_pc.get(&pc) else {
+                return Vec::new();
+            };
+            let next = pc + 1 + if (0x60..=0x7f).contains(&instr.op) {
+                (instr.op - 0x5f) as usize
+            } else {
+                0
+            };
+            let pop = |stack: &mut Vec<E>| stack.pop();
+            match instr.op {
+                0x5f..=0x7f => stack.push(Rc::new(Expr::Const(
+                    instr.arg.unwrap_or(U256::ZERO),
+                ))),
+                0x50 => {
+                    pop(&mut stack);
+                }
+                0x80..=0x8f => {
+                    let n = (instr.op - 0x7f) as usize;
+                    if stack.len() < n {
+                        return Vec::new();
+                    }
+                    let e = stack[stack.len() - n].clone();
+                    stack.push(e);
+                }
+                0x90..=0x9f => {
+                    let n = (instr.op - 0x8f) as usize;
+                    if stack.len() <= n {
+                        return Vec::new();
+                    }
+                    let top = stack.len() - 1;
+                    stack.swap(top, top - n);
+                }
+                0x35 => {
+                    // calldataload(0) carries the selector in its
+                    // top four bytes.
+                    let off = pop(&mut stack);
+                    match off.as_ref().and_then(as_const) {
+                        Some(o) if o == U256::ZERO => {
+                            stack.push(Rc::new(Expr::Const(sel << 224)));
+                        }
+                        _ => stack.push(var("unknown")),
+                    }
+                }
+                0x36 => stack.push(var("msg.data.length")),
+                0x34 => stack.push(var("msg.value")),
+                0x33 => stack.push(var("msg.sender")),
+                0x51 => {
+                    let off = pop(&mut stack);
+                    match off.as_ref().and_then(as_const) {
+                        Some(o) if o == U256::from(64) => {
+                            stack.push(var("free_mem"));
+                        }
+                        _ => stack.push(var("unknown")),
+                    }
+                }
+                0x52 | 0x53 => {
+                    pop(&mut stack);
+                    pop(&mut stack);
+                }
+                0x01..=0x1d => {
+                    let arity = if matches!(instr.op, 0x15 | 0x19) {
+                        1
+                    } else {
+                        2
+                    };
+                    let mut args = Vec::new();
+                    for _ in 0..arity {
+                        match pop(&mut stack) {
+                            Some(e) => args.push(e),
+                            None => return Vec::new(),
+                        }
+                    }
+                    let consts: Option<Vec<U256>> =
+                        args.iter().map(as_const).collect();
+                    match consts {
+                        Some(c) => {
+                            let v = match instr.op {
+                                0x01 => c[0].wrapping_add(c[1]),
+                                0x02 => c[0].wrapping_mul(c[1]),
+                                0x03 => c[0].wrapping_sub(c[1]),
+                                0x04 => {
+                                    if c[1] == U256::ZERO {
+                                        U256::ZERO
+                                    } else {
+                                        c[0] / c[1]
+                                    }
+                                }
+                                0x06 => {
+                                    if c[1] == U256::ZERO {
+                                        U256::ZERO
+                                    } else {
+                                        c[0] % c[1]
+                                    }
+                                }
+                                0x10 | 0x12 => {
+                                    U256::from((c[0] < c[1]) as u64)
+                                }
+                                0x11 | 0x13 => {
+                                    U256::from((c[0] > c[1]) as u64)
+                                }
+                                0x14 => U256::from((c[0] == c[1]) as u64),
+                                0x15 => U256::from((c[0] == U256::ZERO) as u64),
+                                0x16 => c[0] & c[1],
+                                0x17 => c[0] | c[1],
+                                0x18 => c[0] ^ c[1],
+                                0x19 => !c[0],
+                                0x1b => {
+                                    if c[0] < U256::from(256) {
+                                        c[1] << c[0].as_limbs()[0] as usize
+                                    } else {
+                                        U256::ZERO
+                                    }
+                                }
+                                0x1c => {
+                                    if c[0] < U256::from(256) {
+                                        c[1] >> c[0].as_limbs()[0] as usize
+                                    } else {
+                                        U256::ZERO
+                                    }
+                                }
+                                _ => return Vec::new(),
+                            };
+                            stack.push(Rc::new(Expr::Const(v)));
+                        }
+                        None => stack.push(var("unknown")),
+                    }
+                }
+                0x56 => {
+                    let dest = pop(&mut stack).as_ref().and_then(as_const);
+                    match dest {
+                        Some(d) => pc = d.as_limbs()[0] as usize,
+                        None => return Vec::new(),
+                    }
+                    continue;
+                }
+                0x57 => {
+                    let dest = pop(&mut stack).as_ref().and_then(as_const);
+                    let cond = pop(&mut stack).as_ref().and_then(as_const);
+                    match (dest, cond) {
+                        (Some(d), Some(c)) => {
+                            pc = if c != U256::ZERO {
+                                d.as_limbs()[0] as usize
+                            } else {
+                                next
+                            };
+                        }
+                        // A guard on calldata length or callvalue:
+                        // the dispatch path is the side that does
+                        // not immediately revert.
+                        (Some(d), None) => {
+                            let mut p = next;
+                            let mut reverts = false;
+                            for _ in 0..8 {
+                                match by_pc.get(&p) {
+                                    Some(i) if i.op == 0xfd || i.op == 0xfe => {
+                                        reverts = true;
+                                        break;
+                                    }
+                                    Some(i) if i.op == 0x5b => break,
+                                    Some(i) => {
+                                        p += 1
+                                            + if (0x60..=0x7f).contains(&i.op) {
+                                                (i.op - 0x5f) as usize
+                                            } else {
+                                                0
+                                            };
+                                    }
+                                    None => break,
+                                }
+                            }
+                            pc = if reverts {
+                                d.as_limbs()[0] as usize
+                            } else {
+                                next
+                            };
+                        }
+                        _ => return Vec::new(),
+                    }
+                    continue;
+                }
+                0x5b => {}
+                _ => return Vec::new(),
+            }
+            pc = next;
+        }
+        Vec::new()
     }
 
     fn decompile_selector(&mut self, info: &FunctionInfo) -> FuncOut {
@@ -443,9 +1053,26 @@ impl Decompiler {
         let ctx = Ctx {
             arg_words: words,
             internal: false,
+            seed_stack: self.dispatcher_stack(info.selector, info.offset),
         };
-        let (mut lines, blocks, gotos, unstructured, _, _) =
+        let (mut lines, blocks, gotos, mut unstructured, _, _) =
             self.structure_function(info.offset, &ctx);
+        // A public body has no input slots: any inN left is an
+        // operand the analysis lost. Render it unknown and say
+        // so, instead of presenting a fabricated parameter.
+        let mut lost = 0usize;
+        for line in lines.iter_mut() {
+            let replaced = rename_inputs(line, 0, 0);
+            if replaced != *line {
+                lost += 1;
+                *line = replaced;
+            }
+        }
+        if lost > 0 {
+            unstructured.push(format!(
+                "{lost} line(s) read operands lost in analysis, rendered unknown"
+            ));
+        }
         for note in &unstructured {
             lines.push(format!("    // unstructured: {note}"));
         }
@@ -469,6 +1096,11 @@ struct Ctx {
     /// Calldata word index -> rendered argument name.
     arg_words: Vec<String>,
     internal: bool,
+    /// Stack the dispatcher leaves at a public entry point,
+    /// derived by simulating the dispatcher prefix with the
+    /// selector known. Empty for internal regions, whose inputs
+    /// are modeled as inN slots instead.
+    seed_stack: Vec<E>,
 }
 
 pub fn split_types(sig: &str) -> Vec<String> {
@@ -587,10 +1219,20 @@ impl Decompiler {
         let mut queue: VecDeque<usize> = VecDeque::new();
         let mut unstructured = Vec::new();
         let mut returns = 0usize;
-        states.insert(entry, State::default());
+        states.insert(
+            entry,
+            State {
+                stack: ctx.seed_stack.clone(),
+                ..State::default()
+            },
+        );
         queue.push_back(entry);
         let mut iterations = 0usize;
         let mut exec_count: HashMap<usize, usize> = HashMap::new();
+        // Last abstract state carried on each control-flow edge,
+        // kept so merge (phi) values can be assigned explicitly on
+        // the predecessor side where their origin is known.
+        let mut edge_states: HashMap<(usize, usize), State> = HashMap::new();
         while let Some(pc) = queue.pop_front() {
             iterations += 1;
             let count = exec_count.entry(pc).or_insert(0);
@@ -616,6 +1258,7 @@ impl Decompiler {
             }
             outs.insert(pc, out);
             for (succ, succ_state) in edges {
+                edge_states.insert((pc, succ), succ_state.clone());
                 let merged = match states.get(&succ) {
                     None => {
                         states.insert(succ, succ_state);
@@ -636,12 +1279,335 @@ impl Decompiler {
                 }
             }
         }
+        materialize_phi_assignments(&mut outs, &states, &edge_states);
         let inputs = states.values().map(|s| s.inputs).max().unwrap_or(0);
         Region {
             blocks: outs,
             inputs,
             returns,
             unstructured,
+        }
+    }
+}
+
+
+/// Phi variable names appearing in rendered text.
+fn phi_tokens(text: &str) -> Vec<String> {
+    let bytes = text.as_bytes();
+    let mut out = Vec::new();
+    let mut i = 0;
+    while i + 4 < bytes.len() {
+        if &text[i..i + 4] == "phi_"
+            && (i == 0 || !(bytes[i - 1].is_ascii_alphanumeric() || bytes[i - 1] == b'_'))
+        {
+            let mut j = i + 4;
+            while j < bytes.len() && (bytes[j].is_ascii_hexdigit() || bytes[j] == b'_') {
+                j += 1;
+            }
+            // Shape is phi_<hex block>_<slot>; require the slot part.
+            let token = &text[i..j];
+            if token.matches('_').count() == 2 {
+                out.push(token.to_string());
+            }
+            i = j;
+        } else {
+            i += 1;
+        }
+    }
+    out
+}
+
+
+/// A merge value is only readable if every predecessor path shows
+/// where it came from. For each phi variable that is actually used,
+/// append an explicit assignment to each predecessor block carrying
+/// the abstract stack value that edge transported. A predecessor
+/// whose stack has no such slot assigns an explicit unknown marker
+/// instead of inventing a value.
+
+fn subst_var(e: &E, name: &str, replacement: &E) -> E {
+    match &**e {
+        Expr::Var(n) if n == name => replacement.clone(),
+        // A variable node can also carry rendered template text
+        // from an inlined helper; substitute the phi name as a
+        // whole word inside it.
+        Expr::Var(n) if n.contains(name) => {
+            let rendered = render(replacement, 0);
+            let mut out = String::with_capacity(n.len());
+            let mut rest = n.as_str();
+            while let Some(pos) = rest.find(name) {
+                let before_ok = pos == 0
+                    || !(rest.as_bytes()[pos - 1].is_ascii_alphanumeric()
+                        || rest.as_bytes()[pos - 1] == b'_');
+                let after = pos + name.len();
+                let after_ok = after >= rest.len()
+                    || !(rest.as_bytes()[after].is_ascii_alphanumeric()
+                        || rest.as_bytes()[after] == b'_');
+                out.push_str(&rest[..pos]);
+                if before_ok && after_ok {
+                    out.push_str(&format!("({rendered})"));
+                } else {
+                    out.push_str(name);
+                }
+                rest = &rest[after..];
+            }
+            out.push_str(rest);
+            var(out)
+        }
+        Expr::Bin(op, a, b) => bin(op, subst_var(a, name, replacement), subst_var(b, name, replacement)),
+        Expr::Un(op, a) => un(op, subst_var(a, name, replacement)),
+        Expr::Func(n, args) => func(
+            n.clone(),
+            args.iter().map(|a| subst_var(a, name, replacement)).collect(),
+        ),
+        Expr::MLoad(off) => Rc::new(Expr::MLoad(subst_var(off, name, replacement))),
+        Expr::Calldata(off) => Rc::new(Expr::Calldata(subst_var(off, name, replacement))),
+        _ => e.clone(),
+    }
+}
+
+fn subst_stmt(stmt: &mut Stmt, name: &str, replacement: &E) {
+    match stmt {
+        Stmt::Assign(_, e) | Stmt::Expr(e) | Stmt::SStore(_, e) | Stmt::TStore(_, e) => {
+            *e = subst_var(e, name, replacement)
+        }
+        Stmt::Log { topics, data, data_raw } => {
+            for t in topics.iter_mut().chain(data.iter_mut()) {
+                *t = subst_var(t, name, replacement);
+            }
+            if let Some(raw) = data_raw {
+                *raw = subst_var(raw, name, replacement);
+            }
+        }
+        Stmt::Return(words) => {
+            for w in words.iter_mut() {
+                *w = subst_var(w, name, replacement);
+            }
+        }
+        Stmt::ReturnRaw(a, b) => {
+            *a = subst_var(a, name, replacement);
+            *b = subst_var(b, name, replacement);
+        }
+        Stmt::SelfDestruct(a) => *a = subst_var(a, name, replacement),
+        // Lines inlined from a classified helper are already
+        // rendered text; substitute the phi name as a whole word
+        // so a spurious phi does not leak into the output.
+        Stmt::Raw(line) => {
+            let replacement = render(replacement, 0);
+            let mut out = String::with_capacity(line.len());
+            let mut rest = line.as_str();
+            while let Some(pos) = rest.find(name) {
+                let before_ok = pos == 0
+                    || !(rest.as_bytes()[pos - 1].is_ascii_alphanumeric()
+                        || rest.as_bytes()[pos - 1] == b'_');
+                let after = pos + name.len();
+                let after_ok = after >= rest.len()
+                    || !(rest.as_bytes()[after].is_ascii_alphanumeric()
+                        || rest.as_bytes()[after] == b'_');
+                out.push_str(&rest[..pos]);
+                if before_ok && after_ok {
+                    out.push_str(&format!("({replacement})"));
+                } else {
+                    out.push_str(name);
+                }
+                rest = &rest[after..];
+            }
+            out.push_str(rest);
+            *line = out;
+        }
+        _ => {}
+    }
+}
+
+fn materialize_phi_assignments(
+    outs: &mut BTreeMap<usize, BlockOut>,
+    states: &HashMap<usize, State>,
+    edge_states: &HashMap<(usize, usize), State>,
+) {
+    // Used phi variables, from rendered statements and terminators.
+    let mut used: BTreeSet<String> = BTreeSet::new();
+    for out in outs.values() {
+        for stmt in &out.stmts {
+            for line in render_stmt(stmt) {
+                used.extend(phi_tokens(&line));
+            }
+        }
+        if let Some(term) = &out.term {
+            let text = match term {
+                Term::Jumpi { cond, .. } => render(cond, 0),
+                Term::ReturnJump(values) => values
+                    .iter()
+                    .map(|v| render(v, 0))
+                    .collect::<Vec<_>>()
+                    .join(","),
+                Term::Goto(dest) => render(dest, 0),
+                _ => String::new(),
+            };
+            used.extend(phi_tokens(&text));
+        }
+    }
+    // A phi created by an intermediate fixpoint state is spurious
+    // when every predecessor edge finally carries the identical
+    // value: substitute it away instead of assigning it.
+    // Edges that must assign a phi: every edge into a block whose
+    // entry stack carries the phi in some slot, where the edge
+    // itself transports a different value in that slot. Edges that
+    // already carry the phi need no assignment.
+    let out_blocks: BTreeSet<usize> = outs.keys().copied().collect();
+    let phi_edges = |phi: &str| -> Vec<(usize, Option<E>)> {
+        let mut out = Vec::new();
+        for ((pred, succ), state) in edge_states {
+            if !out_blocks.contains(pred) {
+                continue;
+            }
+            let Some(entry) = states.get(succ) else {
+                continue;
+            };
+            for (slot, e) in entry.stack.iter().enumerate() {
+                if matches!(&**e, Expr::Var(n) if n == phi) {
+                    let value = state.stack.get(slot).cloned();
+                    if matches!(&value, Some(v) if matches!(&**v, Expr::Var(n) if n == phi)) {
+                        continue;
+                    }
+                    out.push((*pred, value));
+                }
+            }
+        }
+        out
+    };
+    // Substitute spurious phi values repeatedly: a replacement
+    // value can itself read another spurious phi, and only the
+    // fixpoint leaves no intermediate merge names behind.
+    let mut spurious: Vec<(String, E)> = Vec::new();
+    for _ in 0..16 {
+        let mut round: Vec<(String, E)> = Vec::new();
+        for phi in &used {
+            if spurious.iter().any(|(n, _)| n == phi) {
+                continue;
+            }
+            let edges = phi_edges(phi);
+            let values: Vec<E> = edges.iter().filter_map(|(_, v)| v.clone()).collect();
+            if !edges.is_empty()
+                && values.len() == edges.len()
+                && values.iter().all(|v| expr::key(v) == expr::key(&values[0]))
+                && !phi_tokens(&render(&values[0], 0)).contains(phi)
+            {
+                round.push((phi.clone(), values[0].clone()));
+            }
+        }
+        if round.is_empty() {
+            break;
+        }
+        for (phi, value) in &round {
+            for out in outs.values_mut() {
+                for stmt in &mut out.stmts {
+                    subst_stmt(stmt, phi, value);
+                }
+                if let Some(term) = &mut out.term {
+                    match term {
+                        Term::Jumpi { cond, .. } => *cond = subst_var(cond, phi, value),
+                        Term::ReturnJump(values) => {
+                            for v in values.iter_mut() {
+                                *v = subst_var(v, phi, value);
+                            }
+                        }
+                        Term::Goto(dest) => *dest = subst_var(dest, phi, value),
+                        _ => {}
+                    }
+                }
+            }
+        }
+        for (phi, value) in &round {
+            used.remove(phi);
+            for token in phi_tokens(&render(value, 0)) {
+                used.insert(token);
+            }
+        }
+        spurious.extend(round);
+    }
+    let spurious_names: BTreeSet<String> =
+        spurious.iter().map(|(n, _)| n.clone()).collect();
+    let mut used: BTreeSet<String> = used.difference(&spurious_names).cloned().collect();
+    for (_, value) in &spurious {
+        for token in phi_tokens(&render(value, 0)) {
+            if !spurious_names.contains(&token) {
+                used.insert(token);
+            }
+        }
+    }
+    // Assignments per predecessor block: (phi name, value).
+    let mut per_pred: BTreeMap<usize, Vec<(String, Option<E>)>> = BTreeMap::new();
+    let mut work: Vec<String> = used.into_iter().collect();
+    let mut seen: BTreeSet<String> = BTreeSet::new();
+    while let Some(phi) = work.pop() {
+        if !seen.insert(phi.clone()) {
+            continue;
+        }
+        for (pred, value) in phi_edges(&phi) {
+            per_pred.entry(pred).or_default().push((phi.clone(), value));
+        }
+    }
+    for (pred, mut assigns) in per_pred {
+        // Order so an assignment whose value reads another phi
+        // assigned in this same block runs after it; break a cycle
+        // (value swap around a loop) through a temporary.
+        assigns.sort_by(|a, b| a.0.cmp(&b.0));
+        assigns.dedup_by(|a, b| {
+            a.0 == b.0
+                && match (&a.1, &b.1) {
+                    (Some(x), Some(y)) => expr::key(x) == expr::key(y),
+                    (None, None) => true,
+                    _ => false,
+                }
+        });
+        let mut ordered: Vec<(String, Option<E>)> = Vec::new();
+        let mut remaining = assigns;
+        let mut temp_counter = 0usize;
+        let mut temps: Vec<(String, E)> = Vec::new();
+        while !remaining.is_empty() {
+            let lhs: BTreeSet<&str> = remaining.iter().map(|(n, _)| n.as_str()).collect();
+            let ready = remaining.iter().position(|(_, v)| {
+                v.as_ref()
+                    .map(|e| {
+                        phi_tokens(&render(e, 0))
+                            .iter()
+                            .all(|t| !lhs.contains(t.as_str()))
+                    })
+                    .unwrap_or(true)
+            });
+            match ready {
+                Some(idx) => ordered.push(remaining.remove(idx)),
+                None => {
+                    // Cycle: snapshot one value into a temporary and
+                    // let the rest read the temporary.
+                    let (name, value) = remaining[0].clone();
+                    if let Some(v) = value {
+                        let temp = format!("phi_tmp_{pred:x}_{temp_counter}");
+                        temp_counter += 1;
+                        temps.push((temp.clone(), v));
+                        remaining[0].1 = Some(var(temp));
+                        let _ = name;
+                    } else {
+                        ordered.push(remaining.remove(0));
+                    }
+                }
+            }
+        }
+        if let Some(out) = outs.get_mut(&pred) {
+            for (temp, value) in temps {
+                out.stmts.push(Stmt::Assign(temp, value));
+            }
+            for (phi, value) in ordered {
+                match value {
+                    Some(v) => out.stmts.push(Stmt::Assign(phi, v)),
+                    None => {
+                        out.stmts.push(Stmt::Comment(format!(
+                            "{phi} has no stack value on this path"
+                        )));
+                        out.stmts.push(Stmt::Assign(phi, var("unknown")));
+                    }
+                }
+            }
         }
     }
 }
@@ -664,15 +1630,28 @@ fn merge_states(a: &State, b: &State, block_pc: usize) -> (State, bool) {
         }
         stack.push(e);
     }
-    let mut mem = HashMap::new();
-    for (k, v) in &a.mem {
-        if let Some(w) = b.mem.get(k) {
-            if expr::key(v) == expr::key(w) {
+    // Memory merge is a union with conflicts dropped: a word
+    // written on only one predecessor edge (the usual encode
+    // sequence before a merge) stays known, while a word written
+    // differently on both edges becomes unknown rather than
+    // picking a side.
+    let mut mem = a.mem.clone();
+    for (k, v) in &b.mem {
+        match mem.get(k) {
+            Some(w) if expr::key(w) != expr::key(v) => {
+                mem.remove(k);
+            }
+            Some(_) => {}
+            None => {
                 mem.insert(k.clone(), v.clone());
             }
         }
     }
-    if mem.len() != a.mem.len() {
+    if mem.len() != a.mem.len()
+        || mem.iter().any(|(k, v)| {
+            a.mem.get(k).map(|w| expr::key(w)) != Some(expr::key(v))
+        })
+    {
         changed = true;
     }
     let inputs = a.inputs.max(b.inputs);
@@ -757,16 +1736,91 @@ impl Decompiler {
                 }
                 0x36 => st.push(var("msg.data.length")),
                 0x37 => {
-                    let _dst = st.pop(); let _off = st.pop(); let _len = st.pop();
-                    st.mem.clear();
+                    let dst = st.pop(); let off = st.pop(); let len = st.pop();
+                    // Copying calldata words into memory keeps them
+                    // known: this is how tuple arguments are staged
+                    // for hashing and external calls.
+                    if let Some(l) = as_const(&len) {
+                        let words = (l.as_limbs()[0] / 32).min(32);
+                        for i in 0..words {
+                            let word = calldata_expr(
+                                &bin("+", off.clone(), konst(32 * i)),
+                                ctx,
+                            );
+                            let at = if i == 0 {
+                                dst.clone()
+                            } else {
+                                bin("+", dst.clone(), konst(32 * i))
+                            };
+                            st.mem.insert(mem_key(&at), word);
+                        }
+                    } else {
+                        invalidate_mem(&mut st, &dst);
+                    }
                 }
                 0x38 => st.push(var("address(this).code.length")),
-                0x39 => { let _a = st.pop(); let _b = st.pop(); let _c = st.pop(); st.mem.clear(); }
+                0x39 => {
+                    let dst = st.pop(); let off = st.pop(); let len = st.pop();
+                    // Copying from the code itself: the bytes are
+                    // known, which is how revert strings and other
+                    // embedded data reach memory.
+                    match (as_const(&off), as_const(&len)) {
+                        (Some(o), Some(l)) => {
+                            let (o, l) = (o.as_limbs()[0] as usize, l.as_limbs()[0] as usize);
+                            let words = (l.div_ceil(32)).min(64);
+                            for i in 0..words {
+                                let mut bytes = [0u8; 32];
+                                for j in 0..32 {
+                                    bytes[j] = self
+                                        .fe
+                                        .code
+                                        .get(o + 32 * i + j)
+                                        .copied()
+                                        .unwrap_or(0);
+                                }
+                                let at = if i == 0 {
+                                    dst.clone()
+                                } else {
+                                    bin("+", dst.clone(), konst(32 * i as u64))
+                                };
+                                st.mem.insert(
+                                    mem_key(&at),
+                                    Rc::new(Expr::Const(U256::from_be_bytes(bytes))),
+                                );
+                            }
+                        }
+                        _ => invalidate_mem(&mut st, &dst),
+                    }
+                }
                 0x3a => st.push(var("tx.gasprice")),
                 0x3b => { let a = st.pop(); st.push(func("extcodesize", vec![a])); }
-                0x3c => { let _a = st.pop(); let _b = st.pop(); let _c = st.pop(); let _d = st.pop(); st.mem.clear(); }
+                0x3c => { let _a = st.pop(); let dst = st.pop(); let _c = st.pop(); let _d = st.pop(); invalidate_mem(&mut st, &dst); }
                 0x3d => st.push(var("returndatasize()")),
-                0x3e => { let _a = st.pop(); let _b = st.pop(); let _c = st.pop(); st.mem.clear(); }
+                0x3e => {
+                    let dst = st.pop(); let off = st.pop(); let len = st.pop();
+                    // The copied words are the external call result;
+                    // reading the first one back is an abi decode of
+                    // the return data, not a bare memory load.
+                    let words = as_const(&len)
+                        .map(|l| (l.as_limbs()[0] / 32).clamp(1, 8))
+                        .unwrap_or(1);
+                    for i in 0..words {
+                        let at = if i == 0 {
+                            dst.clone()
+                        } else {
+                            bin("+", dst.clone(), konst(32 * i))
+                        };
+                        let decoded = if is_const(&off, 0) && i == 0 {
+                            func(
+                                "abi.decode",
+                                vec![var("returndata"), var("(uint256)")],
+                            )
+                        } else {
+                            var(format!("returndata_word_{}", i))
+                        };
+                        st.mem.insert(mem_key(&at), decoded);
+                    }
+                }
                 0x3f => { let a = st.pop(); st.push(func("extcodehash", vec![a])); }
                 0x40 => { let a = st.pop(); st.push(func("blockhash", vec![a])); }
                 0x41 => st.push(var("block.coinbase")),
@@ -782,9 +1836,34 @@ impl Decompiler {
                 0x50 => { st.pop(); }
                 0x51 => {
                     let off = st.pop();
-                    let e = match st.mem.get(&mem_key(&off)) {
+                    // Read through an ABI-decoded tuple pointer is
+                    // the argument word itself.
+                    let decoded = match &*off {
+                        Expr::Var(name) => self
+                            .decode_ptrs
+                            .get(name)
+                            .and_then(|words| words.first())
+                            .map(|w| var(w.clone())),
+                        Expr::Bin("+", base, delta) => match (&**base, as_const(delta)) {
+                            (Expr::Var(name), Some(d))
+                                if d.as_limbs()[0] % 32 == 0 =>
+                            {
+                                self.decode_ptrs.get(name).and_then(|words| {
+                                    words
+                                        .get((d.as_limbs()[0] / 32) as usize)
+                                        .map(|w| var(w.clone()))
+                                })
+                            }
+                            _ => None,
+                        },
+                        _ => None,
+                    };
+                    let e = match decoded {
+                        Some(e) => e,
+                        None => match st.mem.get(&mem_key(&off)) {
                         Some(v) => v.clone(),
-                        None => Rc::new(Expr::MLoad(off)),
+                            None => Rc::new(Expr::MLoad(off)),
+                        },
                     };
                     st.push(e);
                 }
@@ -846,7 +1925,7 @@ impl Decompiler {
                     let (name, value) = self.store_target(&slot, val);
                     out.stmts.push(Stmt::TStore(name, value));
                 }
-                0x5e => { let _a = st.pop(); let _b = st.pop(); let _c = st.pop(); st.mem.clear(); }
+                0x5e => { let dst = st.pop(); let _b = st.pop(); let _c = st.pop(); invalidate_mem(&mut st, &dst); }
                 0x5f..=0x7f => st.push(Rc::new(Expr::Const(instr.arg.unwrap_or(U256::ZERO)))),
                 0x80..=0x8f => {
                     let n = (op - 0x7f) as usize;
@@ -982,17 +2061,50 @@ impl Decompiler {
                     })
                     .unwrap_or(false)
             });
+            // A jump to the dispatcher entry is not an internal
+            // call: the real destination was
+            // lost in a merge, so mark it unresolved instead of
+            // analyzing the whole dispatcher as a function body.
+            if to == 0 {
+                unstructured.push(format!(
+                    "jump to entry 0x{to:x} at block 0x{:x} (destination lost in merge)",
+                    block.start
+                ));
+                return Term::Goto(dest);
+            }
             if let Some(pos) = ret_pos {
                 let ret = as_const(&st.stack[pos]).unwrap().as_limbs()[0] as usize;
                 let args: Vec<E> = st.stack[pos + 1..].to_vec();
                 let seen = self.internal_call_args.entry(to).or_insert(0);
                 *seen = (*seen).max(args.len());
                 let (params, returns) = self.ensure_internal(to, ctx);
-                let _ = params;
                 let id = self.internal_ids[&to];
-                let call = func(format!("internal_{id}"), args);
                 let base: Vec<E> = st.stack[..pos].to_vec();
-                st.stack = base;
+                st.stack = base.clone();
+                let kind = self
+                    .helper_kinds
+                    .get(&to)
+                    .cloned()
+                    .unwrap_or(HelperKind::Other);
+                if self.inline_helper(&kind, &args, &base, returns, out, st) {
+                    edges.push((ret, st.clone()));
+                    return Term::CallNext(ret);
+                }
+                // The body may read operand copies below the
+                // return address; pass them explicitly so every
+                // declared parameter is bound at the call site.
+                // Missing stack values are unknown, never invented.
+                let mut args = args;
+                if args.len() < params {
+                    let needed = params - args.len();
+                    let mut extras: Vec<E> =
+                        base.iter().rev().take(needed).cloned().collect();
+                    while extras.len() < needed {
+                        extras.push(var("unknown"));
+                    }
+                    args.extend(extras);
+                }
+                let call = func(format!("internal_{id}"), args);
                 if returns == 0 {
                     out.stmts.push(Stmt::Expr(call));
                 } else if returns == 1 {
@@ -1031,6 +2143,229 @@ impl Decompiler {
         Term::Goto(dest)
     }
 
+
+    /// Substitute call arguments into a helper template. Input
+    /// slot inK is the K-th argument from the top of the stack.
+    fn substitute_template(&mut self, text: &str, args: &[E]) -> Option<String> {
+        self.substitute_template_below(text, args, &[])
+    }
+
+    /// Input slots beyond the arguments read the caller stack
+    /// below the return address, top first. Checked-arithmetic
+    /// helpers receive operand copies there.
+    fn substitute_template_below(
+        &mut self,
+        text: &str,
+        args: &[E],
+        below: &[E],
+    ) -> Option<String> {
+        let inputs = template_inputs(text);
+        if inputs.iter().any(|k| *k >= args.len() + below.len()) {
+            return None;
+        }
+        // Rename template locals first, so variable names inside
+        // the substituted argument expressions are left alone.
+        let mut locals: BTreeMap<String, String> = BTreeMap::new();
+        let mut renamed = String::with_capacity(text.len());
+        let bytes = text.as_bytes();
+        let mut i = 0;
+        while i < bytes.len() {
+            if text[i..].starts_with("var_")
+                && i + 4 < bytes.len()
+                && bytes[i + 4].is_ascii_digit()
+            {
+                let mut j = i + 4;
+                while j < bytes.len() && bytes[j].is_ascii_digit() {
+                    j += 1;
+                }
+                let old = text[i..j].to_string();
+                let fresh = match locals.get(&old) {
+                    Some(f) => f.clone(),
+                    None => {
+                        let f = self.fresh_var();
+                        locals.insert(old, f.clone());
+                        f
+                    }
+                };
+                renamed.push_str(&fresh);
+                i = j;
+            } else {
+                renamed.push(bytes[i] as char);
+                i += 1;
+            }
+        }
+        let mut out = renamed;
+        // Longest slot names first so in1 does not eat in10.
+        let mut slots: Vec<usize> = inputs.into_iter().collect();
+        slots.sort_by(|a, b| b.cmp(a));
+        for k in slots {
+            let value = if k < args.len() {
+                &args[args.len() - 1 - k]
+            } else {
+                &below[below.len() - 1 - (k - args.len())]
+            };
+            let arg = render(value, 0);
+            let needle = format!("in{k}");
+            let mut replaced = String::with_capacity(out.len());
+            let bytes = out.as_bytes();
+            let mut i = 0;
+            while i < bytes.len() {
+                if out[i..].starts_with(&needle)
+                    && (i == 0
+                        || !(bytes[i - 1].is_ascii_alphanumeric() || bytes[i - 1] == b'_'))
+                    && (i + needle.len() >= bytes.len()
+                        || !bytes[i + needle.len()].is_ascii_digit())
+                {
+                    replaced.push_str(&format!("({arg})"));
+                    i += needle.len();
+                } else {
+                    replaced.push(bytes[i] as char);
+                    i += 1;
+                }
+            }
+            out = replaced;
+        }
+        Some(out)
+    }
+
+    /// Inline a classified helper at its call site. Returns false
+    /// when the shape does not fit this call, leaving a normal
+    /// internal call in place.
+    fn inline_helper(
+        &mut self,
+        kind: &HelperKind,
+        args: &[E],
+        below: &[E],
+        returns: usize,
+        out: &mut BlockOut,
+        st: &mut State,
+    ) -> bool {
+        match kind {
+            HelperKind::NoOp => returns == 0,
+            HelperKind::RevertGuard { cond } => {
+                if returns != 0 {
+                    return false;
+                }
+                match self.substitute_template(cond, args) {
+                    Some(cond) => {
+                        out.stmts.push(Stmt::Raw(format!("require({cond});")));
+                        true
+                    }
+                    None => false,
+                }
+            }
+            HelperKind::DecodePtr { arg_words } => {
+                if returns != 1 {
+                    return false;
+                }
+                let v = self.fresh_var();
+                out.stmts.push(Stmt::Assign(v.clone(), var("free_mem")));
+                out.stmts.push(Stmt::Comment(format!(
+                    "{v} is the abi-decoded {}",
+                    arg_words.join(", ")
+                )));
+                self.decode_ptrs.insert(v.clone(), arg_words.clone());
+                st.push(var(v));
+                true
+            }
+            HelperKind::Linear {
+                lines,
+                return_expr,
+            } => {
+                let mut rendered_lines = Vec::new();
+                for line in lines {
+                    match self.substitute_template(line, args) {
+                        Some(l) => rendered_lines.push(l),
+                        None => return false,
+                    }
+                }
+                let rendered_return = match return_expr {
+                    Some(expr) => match self.substitute_template(expr, args) {
+                        Some(e) => Some(e),
+                        None => return false,
+                    },
+                    None => None,
+                };
+                if returns == 0 && rendered_return.is_some() {
+                    return false;
+                }
+                if returns > 0 && rendered_return.is_none() {
+                    return false;
+                }
+                for line in rendered_lines {
+                    out.stmts.push(Stmt::Raw(line));
+                }
+                if let Some(expr) = rendered_return {
+                    if returns == 1 {
+                        let v = self.fresh_var();
+                        out.stmts.push(Stmt::Assign(v.clone(), var(expr)));
+                        st.push(var(v));
+                    } else {
+                        let names: Vec<String> =
+                            (0..returns).map(|_| self.fresh_var()).collect();
+                        out.stmts.push(Stmt::Assign(
+                            format!("({})", names.join(", ")),
+                            var(format!("({expr})")),
+                        ));
+                        for n in names {
+                            st.push(var(n));
+                        }
+                    }
+                }
+                true
+            }
+            HelperKind::CheckedArith { return_expr } => {
+                if returns != 1 {
+                    return false;
+                }
+                match self.substitute_template_below(return_expr, args, below) {
+                    Some(expr) => {
+                        let v = self.fresh_var();
+                        out.stmts.push(Stmt::Assign(v.clone(), var(expr)));
+                        st.push(var(v));
+                        true
+                    }
+                    None => false,
+                }
+            }
+            HelperKind::DecodeBytes { return_expr } => {
+                if returns != 2 {
+                    return false;
+                }
+                match self.substitute_template_below(return_expr, args, below) {
+                    Some(expr) => {
+                        let names: Vec<String> =
+                            (0..2).map(|_| self.fresh_var()).collect();
+                        out.stmts.push(Stmt::Assign(
+                            format!("({})", names.join(", ")),
+                            var(format!("({expr})")),
+                        ));
+                        for n in names {
+                            st.push(var(n));
+                        }
+                        true
+                    }
+                    None => false,
+                }
+            }
+            HelperKind::PureBranch { return_expr } => {
+                if returns != 1 {
+                    return false;
+                }
+                match self.substitute_template_below(return_expr, args, below) {
+                    Some(expr) => {
+                        let v = self.fresh_var();
+                        out.stmts.push(Stmt::Assign(v.clone(), var(expr)));
+                        st.push(var(v));
+                        true
+                    }
+                    None => false,
+                }
+            }
+            HelperKind::Other => false,
+        }
+    }
+
     fn ensure_internal(&mut self, entry: usize, ctx: &Ctx) -> (usize, usize) {
         if let Some(done) = self.internal_done.get(&entry) {
             return *done;
@@ -1049,10 +2384,13 @@ impl Decompiler {
         let ictx = Ctx {
             arg_words: ctx.arg_words.clone(),
             internal: true,
+            seed_stack: Vec::new(),
         };
         let (lines, blocks, gotos, unstructured, inputs, returns) =
             self.structure_function(entry, &ictx);
         self.internal_in_progress.remove(&entry);
+        let kind = classify_helper(&lines, returns);
+        self.helper_kinds.insert(entry, kind);
         // Inputs include the return address; parameters are the rest.
         let params = inputs.saturating_sub(1);
         self.internal_done.insert(entry, (params, returns));
@@ -1084,6 +2422,32 @@ impl Decompiler {
     }
 
     fn keccak_expr(&mut self, st: &State, off: &E, len: &E) -> E {
+        // Hashing an abi-decoded tuple pointer hashes the argument
+        // words themselves.
+        if let Expr::Var(name) = &**off {
+            if let (Some(words), Some(l)) = (self.decode_ptrs.get(name), as_const(len)) {
+                let count = (l.as_limbs()[0] / 32) as usize;
+                if l.as_limbs()[0] % 32 == 0 && count > 0 && count <= 16 {
+                    let mut words: Vec<E> =
+                        words.iter().map(|w| var(w.clone())).collect();
+                    // A decode helper may only validate the address
+                    // words; extend a trailing arg_i.j sequence to
+                    // the hashed length.
+                    while words.len() < count {
+                        let last = render(words.last().unwrap(), 0);
+                        let Some((head, tail)) = last.rsplit_once('.') else {
+                            break;
+                        };
+                        let Ok(j) = tail.parse::<usize>() else { break };
+                        words.push(var(format!("{head}.{}", j + 1)));
+                    }
+                    if words.len() >= count {
+                        words.truncate(count);
+                        return func("keccak256", vec![func("abi.encode", words)]);
+                    }
+                }
+            }
+        }
         if as_const(off).is_none() {
             if let Some(l) = as_const(len) {
                 let l = l.as_limbs()[0];
@@ -1091,13 +2455,8 @@ impl Decompiler {
                     let mut words = Vec::new();
                     let mut ok = true;
                     for i in 0..(l / 32) {
-                        let key = if i == 0 {
-                            mem_key(off)
-                        } else {
-                            mem_key(&bin("+", off.clone(), konst(32 * i)))
-                        };
-                        match st.mem.get(&key) {
-                            Some(w) => words.push(w.clone()),
+                        match mem_word(st, off, 32 * i) {
+                            Some(w) => words.push(w),
                             None => {
                                 ok = false;
                                 break;
@@ -1164,7 +2523,12 @@ impl Decompiler {
                 }
             }
         }
-        func("keccak256", vec![bin("+", off.clone(), len.clone())])
+        func("keccak256", vec![var(format!(
+            "mem[{}..{} + {}] /* slice not recovered */",
+            render(off, 0),
+            render(off, 0),
+            render(len, 0)
+        ))])
     }
 
     fn mem_words(&self, st: &State, off: &E, len: &E) -> (Vec<E>, Option<E>) {
@@ -1176,13 +2540,8 @@ impl Decompiler {
             if l % 32 == 0 && l <= 1024 && as_const(off).is_none() {
                 let mut words = Vec::new();
                 for i in 0..(l / 32) {
-                    let key = if i == 0 {
-                        mem_key(off)
-                    } else {
-                        mem_key(&bin("+", off.clone(), konst(32 * i)))
-                    };
-                    match st.mem.get(&key) {
-                        Some(w) => words.push(w.clone()),
+                    match mem_word(st, off, 32 * i) {
+                        Some(w) => words.push(w),
                         None => return (vec![], Some(off.clone())),
                     }
                 }
@@ -1209,49 +2568,68 @@ impl Decompiler {
     }
 
     fn revert_text(&self, st: &State, off: &E, len: &E) -> String {
-        if let (Some(o), Some(l)) = (as_const(off), as_const(len)) {
-            let (o, l) = (o.as_limbs()[0], l.as_limbs()[0]);
-            if l == 0 {
-                return "revert()".to_string();
-            }
-            if let Some(word) = st.mem.get(&format!("{}", o)) {
-                if let Some(sel) = selector_of(word) {
-                    if sel == [0x08, 0xc3, 0x79, 0xa0] {
-                        // Error(string)
-                        if let Some(s) = decode_error_string(st, o) {
-                            return format!("revert({s:?})");
+        let total = as_const(len).map(|l| l.as_limbs()[0]);
+        if total == Some(0) {
+            return "revert()".to_string();
+        }
+        if let Some(word) = mem_word(st, off, 0) {
+            if let Some(sel) = selector_of(&word) {
+                if sel == [0x08, 0xc3, 0x79, 0xa0] {
+                    if let Some(text) = decode_error_string(st, off) {
+                        // A one or two character fragment is a
+                        // misaligned read, not a proven reason.
+                        if text.len() >= 3 {
+                            return format!("revert({text:?})");
                         }
-                        return "revert(Error(string))".to_string();
+                        return "revert()".to_string();
                     }
-                    if sel == [0x4e, 0x48, 0x7b, 0x71] {
-                        if let Some(code) = st.mem.get(&format!("{}", o + 4)) {
-                            return format!("revert(Panic({}))", render(code, 0));
-                        }
-                    }
-                    let args = self.call_args(st, o, l);
-                    return match dict::local_signature(sel) {
-                        Some(sig) => {
-                            let name = sig.split('(').next().unwrap_or(sig);
-                            format!("revert {name}({})", args.join(", "))
-                        }
-                        None => format!(
-                            "revert error_0x{:02x}{:02x}{:02x}{:02x}({})",
-                            sel[0], sel[1], sel[2], sel[3],
-                            args.join(", ")
-                        ),
-                    };
+                    return "revert(Error(string))".to_string();
                 }
+                if sel == [0x4e, 0x48, 0x7b, 0x71] {
+                    if let Some(code) = mem_word(st, off, 4) {
+                        return format!("revert(Panic({}))", render(&code, 0));
+                    }
+                }
+                let args = self.call_args(st, off, total.unwrap_or(4 + 32 * 4));
+                return match dict::local_signature(sel) {
+                    Some(sig) => {
+                        let name = sig.split('(').next().unwrap_or(sig);
+                        format!("revert {name}({})", args.join(", "))
+                    }
+                    None => format!(
+                        "revert error_0x{:02x}{:02x}{:02x}{:02x}({})",
+                        sel[0], sel[1], sel[2], sel[3],
+                        args.join(", ")
+                    ),
+                };
             }
         }
         "revert()".to_string()
     }
 
-    fn call_args(&self, st: &State, base: u64, total_len: u64) -> Vec<String> {
+    fn call_args(&self, st: &State, base: &E, total_len: u64) -> Vec<String> {
         let mut args = Vec::new();
         let mut i = 0u64;
         while 4 + 32 * i < total_len && i < 16 {
-            match st.mem.get(&format!("{}", base + 4 + 32 * i)) {
-                Some(w) => args.push(render(w, 0)),
+            // Argument words sit either packed after the
+            // four-byte selector or in the aligned words after
+            // the selector word, depending on how the encode
+            // sequence wrote them; either layout is accepted
+            // only when the memory model proves the word.
+            match mem_word(st, base, 4 + 32 * i).or_else(|| {
+                // An aligned word holding printable string data
+                // is a stale revert reason from an earlier
+                // encode, not an argument word.
+                mem_word(st, base, 32 * (i + 1)).filter(|w| {
+                    as_const(w)
+                        .map(|c| {
+                            let bytes = c.to_be_bytes::<32>();
+                            bytes.iter().filter(|&&b| (0x20..0x7f).contains(&b)).count() < 8
+                        })
+                        .unwrap_or(true)
+                })
+            }) {
+                Some(w) => args.push(render(&w, 0)),
                 None => break,
             }
             i += 1;
@@ -1269,100 +2647,118 @@ impl Decompiler {
         };
         let args_off = st.pop();
         let args_len = st.pop();
-        let _ret_off = st.pop();
-        let _ret_len = st.pop();
+        let ret_off = st.pop();
+        let ret_len = st.pop();
         let kind = match op {
             0xf1 => "call",
             0xf2 => "callcode",
             0xf4 => "delegatecall",
             _ => "staticcall",
         };
+        let value_part = if is_const(&value, 0) {
+            String::new()
+        } else {
+            format!("{{value: {}}}", render(&value, 0))
+        };
+        // A target built from a raw memory load, the allocator
+        // pointer, or an unresolved merge value is not a proven
+        // party; naming the call would claim more than the
+        // analysis knows.
+        let target_text = render(&to, 11);
+        let target_text = if target_text.contains("mload(")
+            || target_text.contains("free_mem")
+            || target_text.contains("phi_")
+            || target_text.contains("unknown")
+        {
+            "unknown".to_string()
+        } else {
+            target_text
+        };
         let mut rendered = None;
         if is_const(&args_len, 0) {
-            let value_part = if is_const(&value, 0) {
-                String::new()
-            } else {
-                format!("{{value: {}}}", render(&value, 0))
-            };
             rendered = Some(var(format!(
                 "{}.{kind}{value_part}()",
-                render(&to, 11)
+                target_text
             )));
-        }
-        if as_const(&args_off).is_none() {
-            if let Some(l) = as_const(&args_len) {
-                let l = l.as_limbs()[0];
-                if l >= 4 {
-                    if let Some(word) = st.mem.get(&mem_key(&args_off)) {
-                        if let Some(sel) = selector_of(word) {
-                            let mut args = Vec::new();
-                            let mut i = 0u64;
-                            while 4 + 32 * i < l && i < 16 {
-                                let key = mem_key(&bin(
-                                    "+",
-                                    args_off.clone(),
-                                    konst(4 + 32 * i),
-                                ));
-                                match st.mem.get(&key) {
-                                    Some(w) => args.push(render(w, 0)),
-                                    None => break,
-                                }
-                                i += 1;
+        } else {
+            // The argument length is often a symbolic end pointer
+            // minus the base; the selector word in memory and the
+            // verified signature still prove the call shape, and
+            // the signature fixes how many argument words to read.
+            let const_len = as_const(&args_len).map(|l| l.as_limbs()[0]);
+            if const_len.map(|l| l >= 4).unwrap_or(true) {
+                if let Some(word) = mem_word(st, &args_off, 0) {
+                    if let Some(sel) = selector_of(&word) {
+                        let total = match (const_len, dict::local_signature(sel)) {
+                            (Some(l), _) => l,
+                            (None, Some(sig)) => {
+                                let words: usize = split_types(sig)
+                                    .iter()
+                                    .map(|t| type_words(t))
+                                    .sum();
+                                4 + 32 * words as u64
                             }
-                            let name = match dict::local_signature(sel) {
-                                Some(sig) => {
-                                    sig.split('(').next().unwrap_or(sig).to_string()
-                                }
-                                None => format!(
-                                    "func_{:02x}{:02x}{:02x}{:02x}",
-                                    sel[0], sel[1], sel[2], sel[3]
-                                ),
-                            };
-                            let value_part = if is_const(&value, 0) {
-                                String::new()
-                            } else {
-                                format!("{{value: {}}}", render(&value, 0))
-                            };
-                            rendered = Some(var(format!(
-                                "{}.{kind}{value_part}.{name}({})",
-                                render(&to, 11),
-                                args.join(", ")
-                            )));
-                        }
-                    }
-                }
-            }
-        }
-        if let (Some(o), Some(l)) = (as_const(&args_off), as_const(&args_len)) {
-            let (o, l) = (o.as_limbs()[0], l.as_limbs()[0]);
-            if l >= 4 {
-                if let Some(word) = st.mem.get(&format!("{}", o)) {
-                    if let Some(sel) = selector_of(word) {
-                        let args = self.call_args(st, o, l);
+                            (None, None) => 4,
+                        };
+                        let args = self.call_args(st, &args_off, total);
                         let name = match dict::local_signature(sel) {
-                            Some(sig) => sig.split('(').next().unwrap_or(sig).to_string(),
+                            Some(sig) => {
+                                sig.split('(').next().unwrap_or(sig).to_string()
+                            }
                             None => format!(
                                 "func_{:02x}{:02x}{:02x}{:02x}",
                                 sel[0], sel[1], sel[2], sel[3]
                             ),
                         };
-                        let value_part = if is_const(&value, 0) {
-                            String::new()
+                        // Argument words the memory model could
+                        // not prove are marked, not silently
+                        // dropped: an empty argument list would
+                        // claim a different call than the one
+                        // encoded.
+                        let expected = dict::local_signature(sel)
+                            .map(|sig| {
+                                split_types(sig)
+                                    .iter()
+                                    .map(|t| type_words(t))
+                                    .sum::<usize>()
+                            })
+                            .unwrap_or(args.len());
+                        let mut shown = args.clone();
+                        if shown.len() < expected {
+                            shown.push("...".to_string());
+                        }
+                        // A symbolic value slot on an encoded
+                        // call is usually a merge-shifted stack
+                        // slot rather than a proven ether amount;
+                        // only a proven nonzero constant is shown.
+                        let shown_value = if as_const(&value)
+                            .map(|v| !v.is_zero())
+                            .unwrap_or(false)
+                        {
+                            value_part.clone()
                         } else {
-                            format!("{{value: {}}}", render(&value, 0))
+                            String::new()
                         };
                         rendered = Some(var(format!(
-                            "{}.{kind}{value_part}.{name}({})",
-                            render(&to, 11),
-                            args.join(", ")
+                            "{}.{kind}{shown_value}.{name}({})",
+                            target_text,
+                            shown.join(", ")
                         )));
                     }
                 }
             }
         }
+        // The call writes its result at the return offset; reading
+        // that word back is an abi decode of the return data.
+        if !is_const(&ret_len, 0) {
+            st.mem.insert(
+                mem_key(&ret_off),
+                func("abi.decode", vec![var("returndata"), var("(uint256)")]),
+            );
+        }
         rendered.unwrap_or_else(|| {
             func(
-                format!("{}.{kind}", render(&to, 11)),
+                format!("{}.{kind}", target_text),
                 vec![args_off, args_len],
             )
         })
@@ -1461,22 +2857,50 @@ fn selector_of(word: &E) -> Option<[u8; 4]> {
     }
 }
 
-fn decode_error_string(st: &State, base: u64) -> Option<String> {
-    let len_word = st.mem.get(&format!("{}", base + 36))?;
-    let len = as_const(len_word)?.as_limbs()[0] as usize;
-    if len > 512 {
-        return None;
+fn decode_error_string(st: &State, base: &E) -> Option<String> {
+    // Error(string) layout after the selector word: offset word,
+    // length word, then the string bytes. Memory words are
+    // word-aligned in the model while the selector occupies the
+    // first four bytes, so both the exact and the word-aligned
+    // length positions are tried and the result must be printable
+    // text of exactly the stated length.
+    for (len_at, data_at) in [(36u64, 68u64), (32, 64), (4, 36)] {
+        let Some(len_word) = mem_word(st, base, len_at) else {
+            continue;
+        };
+        let Some(len) = as_const(&len_word) else {
+            continue;
+        };
+        let len = len.as_limbs()[0] as usize;
+        if len == 0 || len > 512 {
+            continue;
+        }
+        let mut bytes = Vec::new();
+        let mut i = 0u64;
+        let mut ok = true;
+        while bytes.len() < len {
+            match mem_word(st, base, data_at + 32 * i)
+                .and_then(|w| as_const(&w))
+            {
+                Some(c) => bytes.extend_from_slice(&c.to_be_bytes::<32>()),
+                None => {
+                    ok = false;
+                    break;
+                }
+            }
+            i += 1;
+        }
+        if !ok {
+            continue;
+        }
+        bytes.truncate(len);
+        if bytes.iter().all(|b| (0x20..0x7f).contains(b)) {
+            if let Ok(text) = String::from_utf8(bytes) {
+                return Some(text);
+            }
+        }
     }
-    let mut bytes = Vec::new();
-    let mut i = 0;
-    while bytes.len() < len {
-        let word = st.mem.get(&format!("{}", base + 68 + 32 * i))?;
-        let c = as_const(word)?;
-        bytes.extend_from_slice(&c.to_be_bytes::<32>());
-        i += 1;
-    }
-    bytes.truncate(len);
-    String::from_utf8(bytes).ok()
+    None
 }
 
 fn calldata_expr(off: &E, ctx: &Ctx) -> E {
@@ -1613,6 +3037,87 @@ impl Decompiler {
                         lines.push(format!("{}label_0x{pc:x}:", "    ".repeat(*indent)));
                     }
                 }
+            }
+        }
+        // Dead phi assignments: a phi whose value is never read in
+        // the structured text (its use sat in a block structuring
+        // did not emit) is removed with its origin comment, so
+        // merge bookkeeping for dead stack slots stays out of the
+        // output. Iterated because removing one can orphan another.
+        loop {
+            let mut reads: BTreeMap<String, usize> = BTreeMap::new();
+            for line in &lines {
+                let trimmed = line.trim_start();
+                if trimmed.starts_with("//") {
+                    continue;
+                }
+                for token in phi_tokens(line) {
+                    if trimmed.starts_with(&format!("{token} =")) {
+                        // Right-hand side reads still count.
+                        let rhs = trimmed.splitn(2, '=').nth(1).unwrap_or("");
+                        for t in phi_tokens(rhs) {
+                            *reads.entry(t).or_insert(0) += 1;
+                        }
+                        break;
+                    }
+                    *reads.entry(token).or_insert(0) += 1;
+                }
+            }
+            let before = lines.len();
+            let mut kept: Vec<String> = Vec::with_capacity(lines.len());
+            for line in lines.into_iter() {
+                let trimmed = line.trim_start().to_string();
+                let dead_phi = phi_tokens(&trimmed).into_iter().find(|token| {
+                    trimmed.starts_with(&format!("{token} ="))
+                        && reads.get(token).copied().unwrap_or(0) == 0
+                });
+                if dead_phi.is_some() {
+                    // Drop its origin comment directly above.
+                    if kept
+                        .last()
+                        .map(|l: &String| l.contains("has no stack value on this path"))
+                        .unwrap_or(false)
+                    {
+                        kept.pop();
+                    }
+                    continue;
+                }
+                kept.push(line);
+            }
+            lines = kept;
+            if lines.len() == before {
+                break;
+            }
+        }
+        // Any phi variable still used without an assignment in the
+        // structured text is named explicitly instead of silently
+        // appearing from nowhere.
+        {
+            let mut assigned: BTreeSet<String> = BTreeSet::new();
+            let mut used: BTreeSet<String> = BTreeSet::new();
+            for line in &lines {
+                let trimmed = line.trim_start();
+                if trimmed.starts_with("//") {
+                    continue;
+                }
+                for token in phi_tokens(line) {
+                    if trimmed.starts_with(&format!("{token} =")) {
+                        assigned.insert(token);
+                    } else {
+                        used.insert(token);
+                    }
+                }
+            }
+            let unresolved: Vec<&String> = used.difference(&assigned).collect();
+            for chunk in unresolved.chunks(4) {
+                lines.push(format!(
+                    "    // unresolved phi origins: {}",
+                    chunk
+                        .iter()
+                        .map(|s| s.as_str())
+                        .collect::<Vec<_>>()
+                        .join(", ")
+                ));
             }
         }
         (
@@ -1839,6 +3344,41 @@ impl<'a> Structurer<'a> {
         None
     }
 
+    /// First block reachable from both branch sides. The
+    /// immediate post-dominator can be a farther outer merge
+    /// when one side exits the region, which leaves the nearer
+    /// shared tail emitted inside one branch and reached by
+    /// goto from the other.
+    fn merge_candidate(&self, t: usize, f: usize) -> Option<usize> {
+        let edges = region_edges(self.region);
+        let reach = |start: usize| -> HashMap<usize, usize> {
+            let mut dist: HashMap<usize, usize> = HashMap::new();
+            let mut queue: VecDeque<usize> = VecDeque::new();
+            dist.insert(start, 0);
+            queue.push_back(start);
+            while let Some(n) = queue.pop_front() {
+                let d = dist[&n];
+                if d > 64 {
+                    continue;
+                }
+                for s in edges.get(&n).cloned().unwrap_or_default() {
+                    if s != EXIT && !dist.contains_key(&s) {
+                        dist.insert(s, d + 1);
+                        queue.push_back(s);
+                    }
+                }
+            }
+            dist
+        };
+        let rt = reach(t);
+        let rf = reach(f);
+        rt.iter()
+            .filter(|(n, _)| **n != t && **n != f && rf.contains_key(*n))
+            .filter(|(n, _)| !self.emitted.contains(*n))
+            .min_by_key(|(n, d)| (*d + rf[*n], **n))
+            .map(|(n, _)| *n)
+    }
+
     fn structure(
         &mut self,
         mut pc: usize,
@@ -1896,7 +3436,16 @@ impl<'a> Structurer<'a> {
                 }
                 Some(Term::Jumpi { cond, t, f }) => {
                     let (t, f) = (*t, *f);
-                    let merge = self.ipdom.get(&pc).copied().unwrap_or(EXIT);
+                    let ipdom_merge = self.ipdom.get(&pc).copied().unwrap_or(EXIT);
+                    let merge = match self.merge_candidate(t, f) {
+                        Some(candidate)
+                            if ipdom_merge == EXIT
+                                && !stop.contains(&candidate) =>
+                        {
+                            candidate
+                        }
+                        _ => ipdom_merge,
+                    };
                     // require-style: one side only reverts.
                     if let Some(reason) = self.is_revert_block(t) {
                         if !self.emitted.contains(&t) {
@@ -2170,12 +3719,16 @@ pub fn render_stmt(stmt: &Stmt) -> Vec<String> {
         Stmt::Stop => vec!["return;".to_string()],
         Stmt::SelfDestruct(a) => vec![format!("selfdestruct({});", render(a, 0))],
         Stmt::Comment(text) => vec![format!("// {text}")],
+        Stmt::Raw(text) => vec![text.clone()],
     }
 }
 
-fn rename_inputs(line: &str, params: usize) -> String {
-    // in0 is the topmost input (last parameter); in{params} would be
-    // the return address and should not appear in rendered text.
+fn rename_inputs(line: &str, args_max: usize, params: usize) -> String {
+    // Input slots are top-relative: in0 is the topmost argument,
+    // in{args_max} is the return address itself, and slots below
+    // it are operand copies the call site now passes explicitly.
+    // Anything that cannot be bound to a declared parameter is
+    // rendered unknown, never left as a bare inN operand.
     let mut out = String::with_capacity(line.len());
     let bytes = line.as_bytes();
     let mut i = 0;
@@ -2190,11 +3743,15 @@ fn rename_inputs(line: &str, params: usize) -> String {
                 j += 1;
             }
             if let Ok(k) = line[i + 2..j].parse::<usize>() {
-                if k < params {
-                    out.push_str(&format!("param_{}", params - 1 - k));
-                    i = j;
-                    continue;
+                if k < args_max {
+                    out.push_str(&format!("param_{}", args_max - 1 - k));
+                } else if k > args_max && k - 1 < params {
+                    out.push_str(&format!("param_{}", k - 1));
+                } else {
+                    out.push_str("unknown");
                 }
+                i = j;
+                continue;
             }
         }
         out.push(bytes[i] as char);
@@ -2203,13 +3760,63 @@ fn rename_inputs(line: &str, params: usize) -> String {
     out
 }
 
-/// Memory slot identity: constant offsets keep their decimal form
-/// so word lookups by offset arithmetic find them.
+/// Memory slot identity in canonical base-plus-offset form, so a
+/// word written at `ptr + 32` is found by a lookup at the same
+/// address built a different way. The free-memory pointer word
+/// itself is the canonical allocation base.
 fn mem_key(e: &E) -> String {
-    match as_const(e) {
-        Some(c) => format!("{}", c.as_limbs()[0]),
-        None => expr::key(e),
+    if let Some(c) = as_const(e) {
+        return format!("{}", c.as_limbs()[0]);
     }
+    match &**e {
+        Expr::MLoad(off) if is_const(off, 64) => "free".to_string(),
+        // The rendered free-memory pointer name is the same
+        // allocation base as the raw mload(64) word.
+        Expr::Var(name) if name == "free_mem" => "free".to_string(),
+        Expr::Var(name) => format!("v:{name}"),
+        Expr::Bin("+", a, b) => {
+            if let Some(c) = as_const(b) {
+                return format!("{}+{}", mem_key(a), c.as_limbs()[0]);
+            }
+            if let Some(c) = as_const(a) {
+                return format!("{}+{}", mem_key(b), c.as_limbs()[0]);
+            }
+            expr::key(e)
+        }
+        Expr::Bin("-", a, b) => {
+            if let Some(c) = as_const(b) {
+                return format!("{}-{}", mem_key(a), c.as_limbs()[0]);
+            }
+            expr::key(e)
+        }
+        _ => expr::key(e),
+    }
+}
+
+/// Word stored at `off + delta`, if the memory model knows it.
+fn mem_word(st: &State, off: &E, delta: u64) -> Option<E> {
+    if delta == 0 {
+        return st.mem.get(&mem_key(off)).cloned();
+    }
+    let shifted = bin("+", off.clone(), konst(delta));
+    if let Some(w) = st.mem.get(&mem_key(&shifted)) {
+        return Some(w.clone());
+    }
+    // A constant base with a symbolic-looking offset expression
+    // can also land on a plain decimal slot.
+    if let Some(c) = as_const(off) {
+        return st.mem.get(&format!("{}", c.as_limbs()[0] + delta)).cloned();
+    }
+    None
+}
+
+/// Drop memory words at or after a destination whose contents a
+/// copy operation overwrites with unknown data.
+fn invalidate_mem(st: &mut State, dst: &E) {
+    let base = mem_key(dst);
+    st.mem.retain(|k, _| {
+        k != &base && !k.starts_with(&format!("{base}+")) && !k.starts_with(&format!("{base}-"))
+    });
 }
 
 fn is_decoding_guard(cond: &E) -> bool {
@@ -2281,6 +3888,152 @@ mod tests {
     }
 
     #[test]
+    fn classifies_compiler_helpers() {
+        let lines = |v: &[&str]| v.iter().map(|s| s.to_string()).collect::<Vec<_>>();
+        assert_eq!(
+            classify_helper(&lines(&["    return;"]), 0),
+            HelperKind::NoOp
+        );
+        assert_eq!(
+            classify_helper(
+                &lines(&[
+                    "    if (!in0) {",
+                    "        revert();",
+                    "    } else {",
+                    "        return;",
+                    "    }",
+                ]),
+                0
+            ),
+            HelperKind::RevertGuard {
+                cond: "in0".to_string()
+            }
+        );
+        // Checked arithmetic: panic guard dropped, operator stays.
+        match classify_helper(
+            &lines(&[
+                "    require(in1 <= in1 + in0, Panic(17));",
+                "    return (in1 + in0);",
+            ]),
+            1,
+        ) {
+            HelperKind::CheckedArith { return_expr } => {
+                assert_eq!(return_expr, "in1 + in0");
+            }
+            other => panic!("expected checked arith, got {other:?}"),
+        }
+        // Dynamic bytes decode.
+        match classify_helper(
+            &lines(&[
+                "    require(in0 + 31 < in1);",
+                "    return (in0 + 32, calldataload(in0));",
+            ]),
+            2,
+        ) {
+            HelperKind::DecodeBytes { return_expr } => {
+                assert_eq!(return_expr, "in0 + 32, calldataload(in0)");
+            }
+            other => panic!("expected decode bytes, got {other:?}"),
+        }
+        // A helper with a storage write is contract logic, never
+        // inlined as plumbing.
+        assert_eq!(
+            classify_helper(
+                &lines(&["    storage_0 = in0;", "    return;"]),
+                0
+            ),
+            HelperKind::Other
+        );
+        match classify_helper(
+            &lines(&[
+                "    require(in0 - 4 >= 64);",
+                "    if (arg_0.0 - address(arg_0.0) != 0) {",
+                "        revert();",
+                "    } else {",
+                "        return (mload(64));",
+                "    }",
+            ]),
+            1,
+        ) {
+            HelperKind::DecodePtr { arg_words } => {
+                assert_eq!(arg_words, vec!["arg_0.0".to_string()]);
+            }
+            other => panic!("expected decode ptr, got {other:?}"),
+        }
+    }
+
+    #[test]
+    fn phi_assignments_carry_branch_values() {
+        // Merge block 0x30 reads slot 0 as a phi; both predecessor
+        // edges must assign it explicitly.
+        let mk = |stmts: Vec<Stmt>, term: Term| BlockOut {
+            stmts,
+            term: Some(term),
+        };
+        let mut outs = BTreeMap::new();
+        outs.insert(0x10, mk(vec![], Term::Next(0x30)));
+        outs.insert(0x20, mk(vec![], Term::Next(0x30)));
+        outs.insert(
+            0x30,
+            mk(
+                vec![Stmt::Assign("var_0".into(), var("phi_30_0"))],
+                Term::End,
+            ),
+        );
+        let mut states = HashMap::new();
+        states.insert(
+            0x30,
+            State {
+                stack: vec![var("phi_30_0")],
+                mem: HashMap::new(),
+                inputs: 0,
+            },
+        );
+        let mut edges = HashMap::new();
+        for (pred, value) in [(0x10usize, 7u64), (0x20, 9)] {
+            edges.insert(
+                (pred, 0x30),
+                State {
+                    stack: vec![konst(value)],
+                    mem: HashMap::new(),
+                    inputs: 0,
+                },
+            );
+        }
+        materialize_phi_assignments(&mut outs, &states, &edges);
+        let rendered: Vec<String> = outs
+            .values()
+            .flat_map(|o| o.stmts.iter().flat_map(render_stmt))
+            .collect();
+        assert!(rendered.iter().any(|l| l == "phi_30_0 = 7;"), "{rendered:?}");
+        assert!(rendered.iter().any(|l| l == "phi_30_0 = 9;"), "{rendered:?}");
+    }
+
+    #[test]
+    fn phi_substitution_reaches_template_text() {
+        // Inlined helper lines carry rendered text inside a
+        // variable node; a spurious phi there must still be
+        // substituted or it leaks into the output unresolved.
+        let e = var("(phi_30_0) * (phi_30_0)");
+        let out = subst_var(&e, "phi_30_0", &var("var_1"));
+        assert_eq!(render(&out, 0), "((var_1)) * ((var_1))");
+        let lines = |v: &[&str]| v.iter().map(|s| s.to_string()).collect::<Vec<_>>();
+        assert_eq!(
+            classify_helper(
+                &lines(&[
+                    "    if (in0 == 0) {",
+                    "        revert(Panic(17));",
+                    "    } else {",
+                    "        return ((phi_30_0) * (phi_30_0));",
+                    "    }",
+                ]),
+                1,
+            ),
+            HelperKind::Other
+        );
+    }
+
+    #[test]
     fn dominators_find_loop_header() {
         // Entry branches to a loop header that jumps back to itself
         // through a body block, then exits.
@@ -2310,5 +4063,31 @@ mod tests {
         assert_eq!(ipdom.get(&10), Some(&30));
         assert!(loops.contains_key(&10));
         assert!(loops[&10].contains(&20));
+    }
+    #[test]
+    fn input_slots_bind_to_declared_params_or_unknown() {
+        // in0 is the top argument, in2 the return address when
+        // two arguments sit above it, in3 a below-return operand
+        // copy passed explicitly as the third parameter.
+        assert_eq!(
+            rename_inputs("return in0 + in1 + in3;", 2, 3),
+            "return param_1 + param_0 + param_2;"
+        );
+        assert_eq!(rename_inputs("return in2;", 2, 3), "return unknown;");
+        assert_eq!(rename_inputs("return in0;", 0, 0), "return unknown;");
+    }
+
+    #[test]
+    fn dispatcher_seed_recovers_residue_stack() {
+        // Dispatcher leaves a zero word under the selector; the
+        // body reads the zero as a storage slot. Seeding from
+        // simulation must recover both words.
+        let code = decode_hex(
+            "6080604052348015600f57600080fd5b506000803560e01c8063123456781461002a5780638da5cb5b1461003a575b600080fd5b506000548060a01c60005260206000f35b5060015460005260206000f3",
+        );
+        let decompiler = Decompiler::new(&code);
+        let seed = decompiler.dispatcher_stack([0x12, 0x34, 0x56, 0x78], 0x2a);
+        let rendered: Vec<String> = seed.iter().map(|e| render(e, 0)).collect();
+        assert_eq!(rendered, vec!["0".to_string(), "305419896".to_string()]);
     }
 }

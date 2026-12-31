@@ -1,17 +1,40 @@
 // decompiled by cfg-decompiler (CFG structuring pilot)
 
+// constants:
+bytes32 constant AUTHORIZATION_TYPEHASH = keccak256("Authorization(address authorizer,address authorized,bool isAuthorized,uint256 nonce,uint256 deadline)"); // 0x81d0284fb0e2cde18d0553b06189d6f7613c96a01bb5b5e7828eade6a0dcac91
+bytes32 constant const_ec6ac4ec = 0xec6ac4ec6469375712b671d38548b711c7a4a17b4db99be41e0eb9f28cafdd2d;
+
 // storage:
-address storage_0; // slot 0, offset 0
-address storage_1; // slot 1, offset 0
-mapping(uint256 => mapping(address => uint128)) storage_2; // slot 2, offset 0
-mapping(uint256 => uint128) storage_3; // slot 3, offset 0
-mapping(address => bool) storage_4; // slot 4, offset 0
-mapping(uint256 => bool) storage_5; // slot 5, offset 0
-mapping(address => mapping(address => bool)) storage_6; // slot 6, offset 0
-mapping(address => uint256) storage_7; // slot 7, offset 0
-mapping(uint256 => address) storage_8; // slot 8, offset 0
+address storage_owner; // slot 0, offset 0
+address storage_feeRecipient; // slot 1, offset 0
+struct struct_2 {
+    uint256 m0;
+    uint128 m1_0;
+    uint128 m1_16;
+}
+mapping(bytes32 => mapping(address => struct_2)) storage_2; // slot 2, offset 0
+struct struct_3 {
+    uint128 m0_0;
+    uint128 m0_16;
+    uint128 m1_0;
+    uint128 m1_16;
+    uint128 m2_0;
+    uint128 m2_16;
+}
+mapping(bytes32 => struct_3) storage_3; // slot 3, offset 0
+mapping(address => bool) storage_isIrmEnabled; // slot 4, offset 0
+mapping(uint256 => bool) storage_isLltvEnabled; // slot 5, offset 0
+mapping(address => mapping(address => bool)) storage_isAuthorized; // slot 6, offset 0
+mapping(address => uint256) storage_nonce; // slot 7, offset 0
+struct struct_8 {
+    address m0;
+    address m1;
+    address m2;
+    address m3;
+    uint256 m4;
+}
+mapping(bytes32 => struct_8) storage_8; // slot 8, offset 0
 uint256 storage; // inferred from use
-uint256 storage_128; // inferred from use
 
 // events:
 event AccrueInterest(bytes32,uint256,uint256,uint256);
@@ -30,836 +53,604 @@ event Withdraw(bytes32,address,address,address,uint256,uint256);
 event WithdrawCollateral(bytes32,address,address,address,uint256);
 
 function setOwner(address arg_0) // selector 0x13af4035 {
-    require(!msg.value);
-    if (msg.data.length - 4 < 32) {
-        revert();
-    } else {
-        var_0 = internal_0();
-        var_1 = internal_1();
-        internal_3(var_1, msg.sender == address(storage[in0]));
-        var_2 = internal_4();
-        internal_3(var_2, address(var_0) != address(storage[in0]));
-        storage[in0] = storage[in0] | address(var_0);
-        emit SetOwner(indexed: address(var_0));
-        return mem[in0..in0 + in1]; // return data not recovered
-    }
+    var_0 = arg_0;
+    require(msg.sender == address(storage_owner));
+    require(address(var_0) != address(storage_owner));
+    storage_owner = storage_owner | address(var_0);
+    emit SetOwner(indexed: address(var_0));
+    return;
 }
 
 function accrueInterest((address,address,address,address,uint256) arg_0) // selector 0x151c1ade {
-    require(!msg.value);
-    if (msg.data.length - 4 < 160) {
-        revert();
+    var_1 = keccak256(abi.encode(arg_0.0, arg_0.1, arg_0.2, arg_0.3, arg_0.4));
+    require(storage_3[var_1].m2_0 != 0);
+    var_2 = (block.timestamp) - (storage_3[var_1].m2_0);
+    if (!var_2) {
+        return;
     } else {
-        var_0 = internal_5(msg.data.length);
-        var_1 = keccak256(var_0 + 160);
-        var_2 = keccak256(in0 + 64);
-        internal_2(mload(64));
-        internal_3(mload(64), uint128(storage[var_2].m2) != 0);
-        var_3 = internal_7(uint128(storage_3[var_1].m2), block.timestamp);
-        if (!var_3) {
-            return mem[in0..in0 + in1]; // return data not recovered
-        } else {
-            if (address(mload(var_0 + 96)) != 0) {
-                var_4 = internal_8(__mapslot(var_1, 3), var_0, mload(64) + 4);
-                var_5 = address(mload(var_0 + 96)).call(mload(64), var_4 - mload(64));
-                require(var_5 != 0);
-                if (var_5 != 0) {
-                    if (32 > returndatasize()) {
-                    }
-                    internal_10(phi_3645_12, mload(64));
-                    require(phi_3645_12 >= 32);
-                    label_0x345f:
-                    var_6 = internal_9(var_3, phi_345f_0);
-                    var_7 = internal_9(phi_34b0_22, phi_34b0_22);
-                    var_8 = internal_9(phi_34c7_20, phi_34c7_25 / 2000000000000000000);
-                    var_9 = internal_11(phi_34e9_26, phi_34e9_24);
-                    var_10 = internal_11(phi_34f0_24, phi_34f0_25);
-                    var_11 = internal_9(phi_34f5_23, uint128(storage_3[var_1].m1));
-                    var_12 = internal_12(phi_34fb_21 / 1000000000000000000);
-                    var_13 = internal_13(phi_3506_21, uint128(storage_3[var_1].m1));
-                    storage_3[var_1].m1 = storage_3[var_1].m1 | uint128(phi_3521_24);
-                    var_14 = internal_12(phi_3521_14);
-                    var_15 = internal_13(phi_3552_22, uint128(storage_3[var_1]));
-                    storage_3[var_1] = storage_3[var_1] | uint128(phi_356b_25);
-                    if (storage_3[var_1].m2 >> 128 != 0) {
-                        var_16 = internal_9(storage_3[var_1].m2 >> 128, phi_35aa_14);
-                        var_17 = internal_7(phi_35bf_23 / 1000000000000000000, uint128(storage_3[var_1]));
-                        var_18 = internal_14(storage_3[var_1] >> 128, phi_35ce_16, phi_35ce_15);
-                        var_19 = internal_11(phi_35e1_14, storage_2[var_1][address(storage_1)]);
-                        storage_2[var_1][address(storage_1)] = phi_3602_15;
-                        var_20 = internal_12(phi_3602_12);
-                        var_21 = internal_13(__mapslot(var_1, 3), 2278, phi_3610_15, storage_3[var_1] >> 128);
-                    }
-                    log(topics: [96, 0x9d9bd501d0657d7dfe415f779a620a62b78bc508ddc0891fbbd8b7ac0f8fce87], data: mem[var_1..]); // event not recovered
-                    label_0x33cf:
-                    var_22 = keccak256(3);
-                    storage[var_22].m2 = storage[var_22].m2 | block.timestamp & phi_33cf_3;
-                } else {
-                    goto label_0x345f;
+        var_22 = 64;
+        if (address(arg_0.3) != 0) {
+            var_3 = (free_mem + 4) + 352;
+            var_4 = address(arg_0.3).call.borrowRate(...); // args not recovered
+            require(var_4 != 0);
+            var_23 = 0;
+            if (var_4 != 0) {
+                var_24 = 32;
+                if (32 > returndatasize()) {
+                    var_24 = returndatasize();
                 }
+                require(var_24 >= 32);
+                var_23 = abi.decode(returndata, (uint256));
+                label_0x345f:
+                var_5 = (var_23) * (var_2);
             } else {
-                goto label_0x33cf;
+                goto label_0x345f;
             }
+            var_6 = ((var_5)) * ((var_5));
+            var_7 = ((var_6) / 2e18) * ((phi_34b0_23));
+            var_8 = ((phi_34c7_21)) + ((phi_34c7_26 / 2e18));
+            var_9 = ((var_8)) + (((var_7) / 3e18));
+            var_10 = (storage_3[var_1].m1_0) * ((var_9));
+            var_11 = uint128(((var_10) / 1e18));
+            var_12 = uint128((storage_3[var_1].m1_0)) + uint128(((var_11)));
+            storage_3[var_1].m1_0 = uint128(var_12);
+            var_13 = uint128((((phi_34fb_22 / 1e18))));
+            var_14 = uint128((storage_3[var_1].m0_0)) + uint128(((var_13)));
+            storage_3[var_1].m0_0 = uint128(var_14);
+            if (storage_3[var_1].m2_16 != 0) {
+                var_15 = ((((phi_3521_15)))) * (storage_3[var_1].m2_16);
+                var_16 = (storage_3[var_1].m0_0) - ((var_15) / 1e18);
+                var_17 = internal_14(storage_3[var_1].m0_16, var_16, phi_35bf_24 / 1e18, phi_35aa_15, 0xffffffffffffffffffffffffffffffffffffffff);
+                var_18 = (storage_2[var_1][address(storage_feeRecipient)].m0) + ((var_17));
+                storage_2[var_1][address(storage_feeRecipient)].m0 = var_18;
+                var_19 = uint128(((phi_35e1_15)));
+                var_20 = storage_3[var_1].m0_16 + uint128(((var_19)));
+            }
+            emit AccrueInterest(...); // event data not recovered
+            var_22 = 2;
+            label_0x33cf:
+            var_21 = keccak256(mem[3..3 + 0] /* slice not recovered */);
+            storage[var_21].m2 = storage[var_21].m2 | block.timestamp & var_22; // slot not recovered
+        } else {
+            goto label_0x33cf;
         }
     }
+    // unresolved phi origins: phi_34b0_23, phi_34c7_21, phi_34c7_26, phi_34fb_22
+    // unresolved phi origins: phi_3521_15, phi_35aa_15, phi_35bf_24, phi_35e1_15
     // unstructured: no CFG block at 0xffffffffffffffff
 }
 
 function repay((address,address,address,address,uint256) arg_0, uint256 arg_1, uint256 arg_2, address arg_3, bytes arg_4) // selector 0x20b76e81 {
-    require(!msg.value);
-    (var_0, var_1, var_2, var_3, var_4, var_5) = internal_16(msg.data.length);
-    var_6 = keccak256(var_0 + 160);
-    var_7 = keccak256(in1 + 64);
-    var_8 = internal_18(uint128(storage[var_7].m2) != 0, 585);
-    var_9 = internal_19(7585);
-    var_10 = internal_20(5592);
+    (var_0, var_1, var_2, var_3, var_4, var_5) = internal_16(msg.data.length, 0);
+    var_6 = keccak256(mem[var_0..var_0 + 160] /* slice not recovered */);
+    var_7 = free_mem;
+    var_8 = free_mem;
+    var_9 = free_mem;
     internal_21(var_1, var_4);
-    if (var_10 != 0) {
-        var_11 = keccak256(var_2 + 64);
-        internal_22(storage[var_11].m1 >> 128, storage[var_11].m1 & in1, 3);
+    if (var_9 != 0) {
+        var_10 = keccak256(mem[var_2..var_2 + 64] /* slice not recovered */);
+        internal_22(storage[var_10].m1 >> 128, 0, 3); // slot not recovered
+        var_29 = 32;
+        var_30 = 0;
+        var_31 = var_8;
     } else {
-        var_12 = keccak256(var_2 + 64);
-        var_13 = internal_14(storage[var_12].m1 >> 128, storage[var_12].m1 & in1, var_0);
+        var_11 = var_10;
+        var_12 = internal_14(storage[var_11].m1 >> 128, 0, var_0, var_6, var_1); // slot not recovered
+        var_29 = var_6;
+        var_30 = var_0;
+        var_31 = var_12;
     }
-    var_14 = internal_12(phi_2971_5);
-    var_15 = keccak256(var_2 + 64);
-    var_16 = keccak256(var_2 + 64);
-    var_17 = internal_24(var_14, storage[var_16].m1 & in1);
-    storage[var_16].m1 = storage[var_16].m1 | var_17 & in1;
-    var_18 = internal_12(phi_2971_5);
-    var_19 = keccak256(var_2 + 64);
-    var_20 = internal_24(var_19 + 1, 2278, var_18, storage[var_19].m1 >> 128);
-    var_21 = keccak256(!var_8 + 64);
-    var_22 = internal_12((storage[var_21].m1 & var_20 > phi_2971_5) * ((storage[var_21].m1 & var_20) - phi_2971_5));
-    var_23 = keccak256(!var_8 + 64);
-    storage[var_23].m1 = storage[var_23].m1 & in1 | var_22 & var_20;
-    emit Repay(indexed: phi_2971_13, indexed: msg.sender, indexed: var_1);
+    var_13 = uint128((var_31));
+    var_14 = var_10;
+    var_15 = var_10;
+    var_16 = uint128((0)) - uint128((var_13));
+    storage[var_15].m1 = storage[var_15].m1 | 0; // slot not recovered
+    var_17 = uint128((var_31));
+    var_18 = var_10;
+    var_19 = uint128((storage[var_18].m1 >> 128)) - uint128((var_17)); // slot not recovered
+    var_20 = keccak256(mem[!var_7..!var_7 + 64] /* slice not recovered */);
+    var_21 = uint128(((storage[var_20].m1 & var_19 > var_31) * ((storage[var_20].m1 & var_19) - var_31))); // slot not recovered
+    var_22 = var_20;
+    storage[var_22].m1 = 0 | var_21 & var_19; // slot not recovered
+    emit Repay(indexed: var_29, indexed: msg.sender, indexed: var_1);
     if (address(0xffffffffffffffffffffffffffffffff) != 0) {
         require(extcodesize(msg.sender) != 0);
-        var_24 = internal_25(address(0xffffffffffffffffffffffffffffffff), var_2, phi_2971_5, mload(64) + 4);
-        var_25 = msg.sender.call(mload(64), var_24 - mload(64));
-        require(var_25 != 0);
-        if (var_25 != 0) {
-            internal_28(mload(64));
+        var_23 = ((free_mem + 4) + 31 & 0xffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffe0) + (free_mem + 4) + 96;
+        var_24 = msg.sender.call.onMorphoRepay(...); // args not recovered
+        require(var_24 != 0);
+        if (var_24 != 0) {
         }
-        internal_29(phi_2971_5, address(this), msg.sender, var_1 & phi_2971_4);
-        return mem[mload(64)..mload(64) + 64]; // return data not recovered
+        internal_29(var_31, address(this), msg.sender, var_1 & var_30);
     } else {
-        var_26 = internal_26(extcodesize(address(var_1 & phi_2971_4)) != 0, 585);
-        internal_6(mload(64));
-        var_27 = msg.sender.call{value: address(this)}.transferFrom();
-        var_28 = internal_27();
-        internal_2(mload(64));
-        internal_3(mload(64), var_27);
-        if (mload(var_28) != 0) {
-            var_29 = internal_30(var_28 + mload(var_28) + 32, var_28 + 32);
+        var_26 = msg.sender.call.transferFrom(...); // args not recovered
+        var_27 = (!returndatasize()) ? (96) : (free_mem);
+        require(var_26);
+        var_32 = !mload(var_27);
+        if (mload(var_27) != 0) {
+            var_28 = mload((var_27 + 32));
+            var_32 = var_28;
         }
-        internal_2(mload(64));
-        if (!phi_2f41_12) {
-            require(0 < 0x8c379a000000000000000000000000000000000000000000000000000000000);
-            internal_44(0, mload(64), 0x8c379a000000000000000000000000000000000000000000000000000000000, mload(64), 32, mload(64), 32);
-            return mem[mload(64)..mload(64) + 64]; // return data not recovered
+        if (!var_32) {
+            require(0 < 0x8c379a000000000000000000000000000000000000000000000000000000000, Error(string));
+            internal_31(0, free_mem, 0x8c379a000000000000000000000000000000000000000000000000000000000, free_mem, 32, free_mem, 32, 4208, var_4);
         } else {
-            internal_31();
-            return mem[mload(64)..mload(64) + 64]; // return data not recovered
+            goto 0; // unresolved dynamic jump
         }
     }
+    return (var_31, 0x7472616e7366657246726f6d2072657475726e65642066616c73650000000000);
+    // unstructured: jump to entry 0x0 at block 0x2f47 (destination lost in merge)
 }
 
 function supplyCollateral((address,address,address,address,uint256) arg_0, uint256 arg_1, address arg_2, bytes arg_3) // selector 0x238d6579 {
-    require(!msg.value);
-    if (msg.data.length - 4 < 256) {
-        revert();
-    } else {
-        var_0 = internal_5(msg.data.length);
-        var_1 = internal_32();
-        (var_2, var_3) = internal_17(msg.data.length, 4 + arg_3);
-        var_4 = keccak256(var_0 + 160);
-        var_5 = keccak256(in1 + 64);
-        var_6 = internal_18(uint128(storage[var_5].m2) != 0, 585);
-        var_7 = internal_33(1047);
-        var_8 = internal_20();
-        internal_3(var_8, address(var_2) != 0);
-        var_9 = internal_12(var_3);
-        var_10 = keccak256(var_1 + 64);
-        var_11 = keccak256(var_1 + 64);
-        var_12 = internal_13(var_11 + 1, 2278, var_9, storage[var_11].m1 >> 128);
-        emit SupplyCollateral(indexed: var_12, indexed: msg.sender, indexed: var_7, 0xffffffffffffffffffffffffffffffffffffffff);
-        if (var_6 != 0) {
-            require(extcodesize(msg.sender) != 0);
-            var_13 = internal_25(var_6, address(var_2), 0xffffffffffffffffffffffffffffffffffffffff, mload(64) + 4);
-            var_14 = msg.sender.call(mload(64), var_13 - mload(64));
-            require(var_14 != 0);
-            if (var_14 != 0) {
-                internal_28(mload(64));
-            }
-            label_0x282e:
-            var_15 = internal_26(extcodesize(address(mload(var_1 + 32) & var_4)) != 0, 585);
-            internal_6(mload(64));
-            var_16 = msg.sender.call{value: address(this)}.transferFrom();
-            var_17 = internal_27();
-            internal_2(mload(64));
-            internal_3(mload(64), phi_3b54_10);
-            if (mload(phi_3b83_7) != 0) {
-                var_18 = internal_30(phi_3bce_8 + phi_3bce_9 + 32, phi_3bce_8 + 32);
-            }
-            internal_2(mload(64));
-            if (!phi_2f41_8) {
-                require(0 < 0x8c379a000000000000000000000000000000000000000000000000000000000);
-                internal_44(0, mload(64), 0x8c379a000000000000000000000000000000000000000000000000000000000, mload(64), 32, mload(64), 32);
-                return mem[var_3..var_3 + var_3]; // return data not recovered
-            } else {
-                internal_31();
-                return mem[var_3..var_3 + var_3]; // return data not recovered
-            }
-        } else {
-            goto label_0x282e;
+    var_1 = arg_2;
+    (var_2, var_3) = internal_17(msg.data.length, 4 + arg_3);
+    var_4 = keccak256(abi.encode(arg_0.0, arg_0.1, arg_0.2, arg_0.3, arg_0.4));
+    var_5 = free_mem;
+    var_6 = free_mem;
+    require(address(var_2) != 0);
+    var_8 = uint128((var_3));
+    var_9 = keccak256(mem[var_1..var_1 + 64] /* slice not recovered */);
+    var_10 = var_9;
+    var_11 = uint128((storage[var_10].m1 >> 128)) + uint128((var_8)); // slot not recovered
+    emit SupplyCollateral(indexed: var_11, indexed: msg.sender, indexed: var_6, 0xffffffffffffffffffffffffffffffffffffffff);
+    if (var_5 != 0) {
+        require(extcodesize(msg.sender) != 0);
+        var_12 = ((free_mem + 4) + 31 & 0xffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffe0) + (free_mem + 4) + 96;
+        var_13 = msg.sender.call.onMorphoSupplyCollateral(...); // args not recovered
+        require(var_13 != 0);
+        if (var_13 != 0) {
         }
+        label_0x282e:
+    } else {
+        goto label_0x282e;
     }
+    var_15 = msg.sender.call.transferFrom(...); // args not recovered
+    var_16 = (!returndatasize()) ? (96) : (free_mem);
+    require(((var_15)));
+    var_18 = !mload(phi_3b83_7);
+    if (mload(var_16) != 0) {
+        var_17 = mload(((phi_3b83_7) + 32));
+        var_18 = phi_3be1_7;
+    }
+    if (!var_18) {
+        require(0 < 0x8c379a000000000000000000000000000000000000000000000000000000000, Error(string));
+        internal_31(0, free_mem, 0x8c379a000000000000000000000000000000000000000000000000000000000, free_mem, 32, free_mem, 32, 1211, var_3);
+        return mem[var_3..var_3 + var_3]; // return data not recovered
+    } else {
+        goto 0; // unresolved dynamic jump
+    }
+    // unresolved phi origins: phi_3b83_7, phi_3be1_7
+    // unstructured: jump to entry 0x0 at block 0x2f47 (destination lost in merge)
 }
 
 function setFee((address,address,address,address,uint256) arg_0, uint256 arg_1) // selector 0x2b4f013c {
-    require(!msg.value);
-    if (msg.data.length - 4 < 192) {
-        revert();
-    } else {
-        var_0 = internal_5(msg.data.length);
-        var_1 = internal_1(msg.sender == address(storage[in0]), 585);
-        var_2 = keccak256(0x139d6f58e9a127229667c8e3b36e88890a66cfc8ab1024ddc513e189e125b7fb);
-        var_3 = keccak256(var_0 + 64);
-        var_4 = internal_18(uint128(storage[var_3].m2) != 0, 585);
-        var_5 = keccak256(var_2 + 64);
-        var_6 = internal_4(9965 != storage[var_5].m2 >> 128, 585);
-        internal_2(mload(64));
-        internal_3(mload(64), 0xffffffffffffffffffffffffffffffff <= 250000000000000000);
-        internal_21(var_2, 0x139d6f58e9a127229667c8e3b36e88890a66cfc8ab1024ddc513e189e125b75b, var_4, var_6);
-        var_7 = keccak256(var_0 + 64);
-        storage[var_7].m2 = uint128(storage[var_7].m2) | uint128(var_1) << 128 & 0xffffffffffffffffffffffffffffffff00000000000000000000000000000000;
-        log(topics: [32, var_2], data: mem[mload(64)..]); // event not recovered
-        return mem[var_0..var_0 + var_0]; // return data not recovered
-    }
+    var_0 = free_mem;
+    // var_0 is the abi-decoded arg_0.0, arg_0.1, arg_0.2, arg_0.3
+    var_1 = free_mem;
+    var_2 = keccak256(mem[0x139d6f58e9a127229667c8e3b36e88890a66cfc8ab1024ddc513e189e125b75b..0x139d6f58e9a127229667c8e3b36e88890a66cfc8ab1024ddc513e189e125b75b + 160] /* slice not recovered */);
+    var_3 = keccak256(abi.encode(arg_0.0, arg_0.1));
+    var_4 = free_mem;
+    var_5 = keccak256(mem[var_2..var_2 + 64] /* slice not recovered */);
+    var_6 = free_mem;
+    require(0xffffffffffffffffffffffffffffffff <= 25e16);
+    internal_21(var_2, 0x139d6f58e9a127229667c8e3b36e88890a66cfc8ab1024ddc513e189e125b75b, var_4, var_6);
+    var_7 = keccak256(abi.encode(arg_0.0, arg_0.1));
+    storage[var_7].m2 = uint128(storage[var_7].m2) | uint128(var_1) << 128 & 0xffffffffffffffffffffffffffffffff00000000000000000000000000000000; // slot not recovered
+    log(topics: [32, var_2], data: mem[free_mem..]); // event not recovered
+    return mem[var_0..var_0 + var_0]; // return data not recovered
 }
 
 function idToMarketParams(bytes32 arg_0) view // selector 0x2c3c9157 {
-    require(!msg.value);
-    if (msg.data.length - 4 < 32) {
-        revert();
-    } else {
-        var_0 = keccak256(in1 + 64);
-        return (address(storage[var_0]), address(storage[var_0].m1), address(storage[var_0].m2), address(storage[var_0].m3), storage[var_0].m4);
-    }
+    return (storage_8[arg_0].m0, storage_8[arg_0].m1, storage_8[arg_0].m2, storage_8[arg_0].m3, storage_8[arg_0].m4);
 }
 
 function DOMAIN_SEPARATOR() view // selector 0x3644e515 {
-    require(!msg.value);
-    if (msg.data.length - 4 < in0) {
-        revert();
-    } else {
-        return 0xec6ac4ec6469375712b671d38548b711c7a4a17b4db99be41e0eb9f28cafdd2d;
-    }
+    return const_ec6ac4ec;
 }
 
 function feeRecipient() view // selector 0x46904840 {
-    require(!msg.value);
-    if (msg.data.length - 4 < in0) {
-        revert();
-    } else {
-        return address(storage_1);
-    }
+    return address(storage_feeRecipient);
 }
 
 function enableLltv(uint256 arg_0) // selector 0x4d98a93b {
-    require(!msg.value);
-    if (msg.data.length - 4 < 32) {
-        revert();
-    } else {
-        var_0 = internal_1(msg.sender == address(storage[in0]), 585);
-        var_1 = keccak256(0x297b80e7a896fad470c630f6575072d609bde997260ff3db851939405ec29179);
-        var_2 = internal_4(!uint8(storage[var_1]), 585);
-        internal_2(mload(64));
-        internal_3(mload(64), var_2 < 1000000000000000000);
-        var_3 = keccak256(96);
-        storage[var_3] = storage[var_3] | 1;
-        log(topics: [arg_0], data: mem[mload(64)..]); // event not recovered
-        return var_2;
-    }
+    var_1 = keccak256(mem[0x297b80e7a896fad470c630f6575072d609bde997260ff3db851939405ec29139..0x297b80e7a896fad470c630f6575072d609bde997260ff3db851939405ec29139 + 64] /* slice not recovered */);
+    var_2 = free_mem;
+    require(var_2 < 1e18);
+    var_3 = keccak256(mem[32..32 + 64] /* slice not recovered */);
+    storage[var_3] = storage[var_3] | 1; // slot not recovered
+    log(topics: [arg_0], data: mem[free_mem..]); // event not recovered
+    return var_2;
 }
 
 function borrow((address,address,address,address,uint256) arg_0, uint256 arg_1, uint256 arg_2, address arg_3, address arg_4) // selector 0x50d8cd4b {
-    require(!msg.value);
-    (var_0, var_1, var_2, var_3, var_4) = internal_34(msg.data.length);
-    var_5 = keccak256(var_0 + 160);
-    var_6 = keccak256(in1 + 64);
-    var_7 = internal_18(uint128(storage[var_6].m2) != 0, 585);
-    var_8 = internal_19();
-    internal_3(var_8, !var_7 ^ !var_1);
-    var_9 = internal_20();
-    internal_3(var_9, address(var_2) != 0);
-    var_10 = internal_35(5612, var_5);
+    (var_0, var_1, var_2, var_3, var_4) = internal_34(msg.data.length, 0);
+    var_5 = keccak256(mem[var_0..var_0 + 160] /* slice not recovered */);
+    var_6 = free_mem;
+    require(!var_6 ^ !var_1);
+    require(address(var_2) != 0);
+    var_9 = (msg.sender != address((var_5))) ? (uint8(storage_isAuthorized[address((var_5))][msg.sender])) : (msg.sender == address((var_5)));
     internal_21(var_1, address(var_2));
-    if (var_10 != 0) {
-        var_11 = keccak256(var_0 + 64);
-        var_12 = internal_37(storage[var_11].m1 >> 128, storage[var_11].m1 & var_3, 3);
+    if (var_9 != 0) {
+        var_10 = keccak256(mem[var_0..var_0 + 64] /* slice not recovered */);
+        var_11 = internal_36(storage[var_10].m1 >> 128, storage[var_10].m1 & var_3, 3, var_0); // slot not recovered
+        var_25 = !var_6;
+        var_26 = var_0;
+        var_27 = var_11;
+        var_28 = !var_6;
+        var_29 = var_11;
+        var_30 = var_5;
     } else {
-        var_13 = keccak256(var_0 + 64);
-        internal_38(storage[var_13].m1 >> 128, storage[var_13].m1 & var_3, 32);
+        var_12 = var_10;
+        internal_37(storage[var_12].m1 >> 128, storage[var_12].m1 & var_3, 32); // slot not recovered
+        var_25 = 0xffffffffffffffffffffffffffffffff;
+        var_26 = 32;
+        var_27 = var_0;
+        var_28 = var_4;
+        var_29 = 32;
+        var_30 = var_0;
     }
-    var_14 = internal_12(phi_215a_10);
-    var_15 = keccak256(phi_215a_13 + 64);
-    var_16 = internal_13(var_14, storage_3[uint128(in1)].m1 & var_3);
-    storage_3[uint128(in1)].m1 = storage_3[uint128(in1)].m1 | var_16 & var_3;
-    var_17 = internal_12(phi_215a_10);
-    var_18 = keccak256(phi_215a_13 + 64);
-    var_19 = internal_13(var_17, storage[var_18].m1 >> 128);
-    storage[var_18].m1 = var_19 << 128 & 0xffffffffffffffffffffffffffffffff00000000000000000000000000000000 | uint128(storage[var_18].m1);
-    var_20 = internal_12(phi_215a_6);
-    var_21 = keccak256(phi_215a_13 + 64);
-    var_22 = internal_13(var_20, storage[var_21].m1 & var_3);
-    storage[var_21].m1 = storage[var_21].m1 | var_22 & var_3;
-    var_23 = internal_41(0xffffffffffffffffffffffffffffffff, var_1, address(var_2));
-    var_24 = internal_45();
-    internal_3(var_24, var_23);
-    var_25 = keccak256(phi_215a_13 + 64);
-    var_26 = internal_43();
-    internal_3(var_26, storage[var_25] & var_3 >= storage[var_25].m1 & var_3);
-    emit Borrow(indexed: var_1, indexed: uint128(in1), indexed: phi_215a_9, msg.sender, phi_215a_6, phi_215a_3);
-    internal_48(phi_215a_6, 0xffffffffffffffffffffffffffffffffffffffff, mload(address(var_2)) & in1);
-    return (phi_215a_2, phi_215a_6);
+    var_13 = uint128((var_25));
+    var_14 = keccak256(mem[var_26..var_26 + 64] /* slice not recovered */);
+    var_15 = uint128((storage_3[0].m1_0 & var_3)) + uint128((var_13));
+    storage_3[0].m1_0 = storage_3[0].m1_0 | var_15 & var_3;
+    var_16 = uint128((var_25));
+    var_17 = var_14;
+    var_18 = uint128((storage[var_17].m1 >> 128)) + uint128((var_16)); // slot not recovered
+    storage[var_17].m1 = var_18 << 128 & 0xffffffffffffffffffffffffffffffff00000000000000000000000000000000 | uint128(storage[var_17].m1); // slot not recovered
+    var_19 = uint128((var_29));
+    var_20 = var_14;
+    var_21 = uint128((storage[var_20].m1 & var_3)) + uint128((var_19)); // slot not recovered
+    storage[var_20].m1 = storage[var_20].m1 | var_21 & var_3; // slot not recovered
+    var_22 = internal_38(0xffffffffffffffffffffffffffffffff, var_1, address(var_2));
+    require(var_22);
+    var_24 = var_14;
+    require((storage[var_24] & var_3 >= storage[var_24].m1 & var_3)); // slot not recovered
+    emit Borrow(indexed: var_1, indexed: 0, indexed: var_30, msg.sender, var_29, var_28);
+    internal_42(var_29, 0xffffffffffffffffffffffffffffffffffffffff, 0);
+    return (var_27, var_29);
 }
 
 function enableIrm(address arg_0) // selector 0x5a64f51e {
-    require(!msg.value);
-    if (msg.data.length - 4 < 32) {
-        revert();
-    } else {
-        var_0 = internal_0();
-        var_1 = internal_1(msg.sender == address(storage[in0]), 585);
-        var_2 = keccak256(0x1000000000000000000000000000000000000003f);
-        var_3 = internal_4(!uint8(storage[var_2]), 585);
-        var_4 = keccak256((var_1 & var_0) + 64);
-        storage[var_4] = storage[var_4] | 1;
-        emit EnableIrm(indexed: var_3);
-        return mem[var_1 & var_0..(var_1 & var_0) + (var_1 & var_0)]; // return data not recovered
-    }
+    var_0 = arg_0;
+    var_1 = free_mem;
+    var_2 = keccak256(mem[0xffffffffffffffffffffffffffffffffffffffff..0xffffffffffffffffffffffffffffffffffffffff + 64] /* slice not recovered */);
+    var_3 = free_mem;
+    var_4 = keccak256(mem[var_1 & var_0..var_1 & var_0 + 64] /* slice not recovered */);
+    storage[var_4] = storage[var_4] | 1; // slot not recovered
+    emit EnableIrm(indexed: var_3);
+    return mem[var_1 & var_0..(var_1 & var_0) + (var_1 & var_0)]; // return data not recovered
 }
 
 function withdraw((address,address,address,address,uint256) arg_0, uint256 arg_1, uint256 arg_2, address arg_3, address arg_4) // selector 0x5c2bea49 {
-    require(!msg.value);
-    (var_0, var_1, var_2, var_3, var_4) = internal_34(msg.data.length);
-    var_5 = keccak256(var_0 + 160);
-    var_6 = keccak256(in1 + 64);
-    var_7 = internal_18(uint128(storage[var_6].m2) != 0, 585);
-    var_8 = internal_19();
-    internal_3(var_8, !var_7 ^ !var_3);
-    var_9 = internal_20(5592);
-    var_10 = internal_35(5612, var_2);
+    (var_0, var_1, var_2, var_3, var_4) = internal_34(msg.data.length, 0);
+    var_5 = keccak256(mem[var_0..var_0 + 160] /* slice not recovered */);
+    var_6 = free_mem;
+    require(!var_6 ^ !var_3);
+    var_8 = free_mem;
+    var_9 = (msg.sender != address((var_2))) ? (uint8(storage_isAuthorized[address((var_2))][msg.sender])) : (msg.sender == address((var_2)));
     internal_21(var_3, var_5);
-    if (var_10 != 0) {
-        var_11 = keccak256(var_2 + var_4);
-        var_12 = internal_37(storage[var_11] >> 128, uint128(storage[var_11]), var_9);
+    if (var_9 != 0) {
+        var_10 = keccak256(mem[var_2..var_2 + var_4] /* slice not recovered */);
+        var_11 = internal_36(storage[var_10] >> 128, uint128(storage[var_10]), var_8, 7950); // slot not recovered
+        var_24 = var_4;
+        var_25 = !var_6;
+        var_26 = var_11;
     } else {
-        var_13 = keccak256(var_2 + var_4);
-        internal_38(storage[var_13] >> 128, uint128(storage[var_13]), var_0);
+        var_12 = var_10;
+        internal_37(storage[var_12] >> 128, uint128(storage[var_12]), var_0); // slot not recovered
+        var_24 = var_0;
+        var_25 = var_2;
+        var_26 = var_0;
     }
-    var_14 = keccak256(var_2 + phi_1e39_15);
-    var_15 = keccak256(phi_1e39_15);
-    var_16 = internal_7(phi_1e39_5, storage[var_15]);
-    storage[var_15] = var_16;
-    var_17 = internal_12(phi_1e39_5);
-    var_18 = keccak256(var_2 + phi_1e39_15);
-    var_19 = internal_24(var_18, 2278, var_17, storage[var_18] >> 128);
-    var_20 = internal_12(address(var_0));
-    var_21 = keccak256(var_19 + var_2);
-    var_22 = internal_24(var_20, uint128(storage[var_21]));
-    storage[var_21] = storage[var_21] | uint128(var_22);
-    var_23 = keccak256(var_19 + var_2);
-    var_24 = internal_43(phi_1e39_15, uint128(storage[var_23]) >= uint128(storage[var_23].m1), 585);
-    emit Withdraw(indexed: var_24, indexed: var_3, indexed: address(var_1), msg.sender, address(var_0), 2752);
-    var_25 = internal_26(extcodesize(address(var_3 & var_5)) != 0, 585);
-    internal_47(mload(64), address(var_0), mload(64), mload(64) + 36 + 64);
-    internal_10(0, 0, address(var_3 & var_5), mload(64) + 32 - 0xffffffffffffffffffffffffffffffffffffffff, 0);
-    goto phi_1e39_7; // unresolved dynamic jump
-    // unstructured: unresolved dynamic jump at block 0x3a9d to phi_1e39_7
+    var_13 = keccak256(mem[var_2..var_2 + var_24] /* slice not recovered */);
+    var_14 = keccak256(mem[0..0 + var_24] /* slice not recovered */);
+    var_15 = (storage[var_14]) - (var_25); // slot not recovered
+    storage[var_14] = var_15; // slot not recovered
+    var_16 = uint128((var_25));
+    var_17 = var_13;
+    var_18 = uint128((storage[var_17] >> 128)) - uint128((var_16)); // slot not recovered
+    var_19 = uint128((address(var_0)));
+    var_20 = keccak256(mem[var_18..var_18 + var_2] /* slice not recovered */);
+    var_21 = uint128((uint128(storage[var_20]))) - uint128((var_19)); // slot not recovered
+    storage[var_20] = storage[var_20] | uint128(var_21); // slot not recovered
+    var_22 = var_20;
+    var_23 = free_mem;
+    emit Withdraw(indexed: var_23, indexed: var_3, indexed: address(var_1), msg.sender, address(var_0), 2752);
+    internal_43(free_mem, address(var_0), free_mem, free_mem + 36 + 64, free_mem + 32);
+    goto var_26; // unresolved dynamic jump
+    // unstructured: unresolved dynamic jump at block 0x3a9d to var_26
 }
 
 function market(bytes32 arg_0) view // selector 0x5c60e39a {
-    require(!msg.value);
-    if (msg.data.length - 4 < 32) {
-        revert();
-    } else {
-        var_0 = keccak256(in1 + 64);
-        return (uint128(storage[var_0]), storage[var_0] >> 128, uint128(storage[var_0].m1), storage[var_0].m1 >> 128, uint128(storage[var_0].m2), storage[var_0].m2 >> 128);
-    }
+    return (storage_3[arg_0].m0_0, storage_3[arg_0].m0_16, storage_3[arg_0].m1_0, storage_3[arg_0].m1_16, storage_3[arg_0].m2_0, storage_3[arg_0].m2_16);
 }
 
 function isAuthorized(address arg_0, address arg_1) view // selector 0x65e4ad9e {
-    require(!msg.value);
-    if (msg.data.length - 4 < 64) {
-        revert();
-    } else {
-        var_0 = internal_0();
-        var_1 = internal_36();
-        var_2 = keccak256(in1 + 64);
-        var_3 = keccak256(abi.encode(address(var_1), var_2));
-        return uint8(storage[var_3]) != 0;
-    }
+    var_0 = arg_0;
+    var_1 = arg_1;
+    return uint8(storage_isAuthorized[address(var_0)][address(var_1)]) != 0;
 }
 
 function nonce(address arg_0) view // selector 0x70ae92d2 {
-    require(!msg.value);
-    if (msg.data.length - 4 < 32) {
-        revert();
-    } else {
-        var_0 = internal_0();
-        var_1 = keccak256(in1 + 64);
-        return storage[var_1];
-    }
+    var_0 = arg_0;
+    return storage_nonce[address(var_0)];
 }
 
 function extSloads(bytes32[] arg_0) view // selector 0x7784c685 {
-    require(!msg.value);
     if (arg_0 + 35 >= msg.data.length) {
         revert();
     } else {
         if (calldataload(4 + arg_0) > 18446744073709551615) {
             revert();
         } else {
-            var_0 = internal_39(calldataload(4 + arg_0));
-            internal_10(var_0, mload(64));
-            var_1 = internal_39(calldataload(4 + arg_0));
-            while (phi_1b2b_9 < calldataload(4 + arg_0)) {
-                var_2 = internal_40(phi_1b75_9);
-                require(phi_1b83_9 < calldataload(4 + arg_0));
+            var_0 = internal_45(calldataload(4 + arg_0));
+            var_1 = internal_45(calldataload(4 + arg_0));
+            var_3 = 0;
+            while (var_3 < calldataload(4 + arg_0)) {
+                var_2 = 1 + ((var_3));
+                require(phi_1b75_10 < calldataload(4 + arg_0), Panic(50));
+                var_3 = phi_1b8d_10;
             }
-            while (phi_1b4f_7 < 32) {
+            var_4 = free_mem + 64;
+            var_5 = 0;
+            while (var_5 < 32) {
+                var_4 = 32 + phi_1b5e_4;
+                var_5 = 1 + phi_1b5e_8;
             }
-            return mem[mload(64)..mload(64) + phi_1b57_3 - mload(64)]; // return data not recovered
+            return mem[free_mem..free_mem + var_4 - free_mem]; // return data not recovered
         }
     }
+    // unresolved phi origins: phi_1b5e_4, phi_1b5e_8, phi_1b75_10, phi_1b8d_10
 }
 
 function setAuthorizationWithSig((address,address,bool,uint256,uint256) arg_0, (uint8,bytes32,bytes32) arg_1) // selector 0x8069218f {
-    require(!msg.value);
-    internal_6(mload(64));
-    var_0 = internal_0();
-    var_1 = internal_36();
+    var_0 = arg_0;
+    var_1 = arg_1;
     require(!(arg_0.2 - (arg_0.2 != 0)));
-    internal_2(mload(64));
-    internal_3(mload(64), block.timestamp <= arg_0.4);
-    var_2 = keccak256(in0 + 64);
-    var_3 = internal_40(storage[var_2]);
-    storage[var_2] = var_3;
-    internal_2(mload(64));
-    internal_3(mload(64), arg_0.3 == storage[var_2]);
-    var_4 = keccak256(mload(64) + 32 + 192);
-    if ((mload(64) + 352 > 18446744073709551615) | (mload(64) + 352 < mload(64) + 224) != 0) {
+    require(block.timestamp <= arg_0.4);
+    var_2 = 1 + (storage_nonce[unknown]);
+    storage_nonce[unknown] = var_2;
+    require(arg_0.3 == storage_nonce[unknown]);
+    var_3 = keccak256(mem[free_mem + 32..free_mem + 32 + 192] /* slice not recovered */);
+    if ((free_mem + 352 > 18446744073709551615) | (free_mem + 352 < free_mem + 224) != 0) {
         revert(Panic(65));
     } else {
-        var_5 = keccak256(mload(64) + 256 + 66);
+        var_4 = keccak256(mem[free_mem + 256..free_mem + 256 + 66] /* slice not recovered */);
         require(!(arg_1.0 - uint8(arg_1.0)));
-        var_6 = 1.staticcall(mload(64) + 352, 128);
-        require(var_6 != 0);
-        if (address(in0) != 0) {
+        var_5 = 1.staticcall(free_mem + 352, 128);
+        require(var_5 != 0);
+        var_6 = address(abi.decode(returndata, (uint256))) != 0;
+        if (address(abi.decode(returndata, (uint256))) != 0) {
+            var_6 = unknown == address(abi.decode(returndata, (uint256)));
         }
-        internal_2(mload(64) + 352);
-        internal_3(mload(64) + 352, phi_1943_9);
-        emit IncrementNonce(indexed: msg.sender, indexed: address(192), address(0x81d0284fb0e2cde18d0553b06189d6f7613c96a01bb5b5e7828eade6a0dcac91));
-        var_7 = keccak256(in0 + 64);
-        var_8 = keccak256(abi.encode(address(0x81d0284fb0e2cde18d0553b06189d6f7613c96a01bb5b5e7828eade6a0dcac91), var_7));
-        storage[var_8] = uint8(address(13) != 0) | storage[var_8];
-        emit SetAuthorization(indexed: msg.sender, indexed: address(192), indexed: address(0x81d0284fb0e2cde18d0553b06189d6f7613c96a01bb5b5e7828eade6a0dcac91), address(13) != 0);
-        return mem[in0..in0 + in1]; // return data not recovered
+        require(var_6);
+        emit IncrementNonce(indexed: msg.sender, indexed: unknown, AUTHORIZATION_TYPEHASH);
+        storage_isAuthorized[unknown][AUTHORIZATION_TYPEHASH] = uint8(unknown != 0) | storage_isAuthorized[unknown][AUTHORIZATION_TYPEHASH];
+        emit SetAuthorization(indexed: msg.sender, indexed: unknown, indexed: AUTHORIZATION_TYPEHASH, unknown != 0);
+        return;
     }
 }
 
 function withdrawCollateral((address,address,address,address,uint256) arg_0, uint256 arg_1, address arg_2, address arg_3) // selector 0x8720316d {
-    require(!msg.value);
-    if (msg.data.length - 4 < 256) {
-        revert();
-    } else {
-        var_0 = internal_5(msg.data.length);
-        var_1 = internal_32();
-        var_2 = keccak256(var_0 + 160);
-        var_3 = keccak256(in0 + 64);
-        var_4 = internal_18(uint128(storage[var_3].m2) != 0, 585);
-        var_5 = internal_33();
-        internal_3(var_5, arg_3 != 0);
-        var_6 = internal_20();
-        internal_3(var_6, in0 != 0);
-        var_7 = internal_35(var_4);
-        var_8 = internal_46(var_7, 585);
-        internal_21(in0);
-        var_9 = internal_45(5693, var_1, var_4, var_8, 5630, 585);
-        emit WithdrawCollateral(indexed: var_9, indexed: var_2, indexed: in0, msg.sender, arg_3);
-        var_10 = internal_26(extcodesize(address(mload(address(arg_3) + var_0) & 32)) != 0, 585);
-        internal_47(mload(64), arg_3, mload(64), mload(64) + 36 + 64);
-        internal_10(0, 0, address(mload(address(arg_3) + var_0) & 32), mload(64) + 32 - 0xffffffffffffffffffffffffffffffffffffffff, 0);
-        goto arg_1; // unresolved dynamic jump
-    }
+    var_1 = arg_2;
+    var_2 = keccak256(abi.encode(arg_0.0, arg_0.1, arg_0.2, arg_0.3, arg_0.4));
+    var_3 = free_mem;
+    require(arg_3 != 0);
+    require(0);
+    var_6 = (msg.sender != address((var_3))) ? (uint8(storage_isAuthorized[address((var_3))][msg.sender])) : (msg.sender == address((var_3)));
+    internal_21(0, 5630);
+    var_8 = free_mem;
+    emit WithdrawCollateral(indexed: var_8, indexed: var_2, indexed: 0, msg.sender, arg_3);
+    internal_43(free_mem, arg_3, free_mem, free_mem + 36 + 64, free_mem + 32);
+    goto arg_1; // unresolved dynamic jump
     // unstructured: unresolved dynamic jump at block 0x3a9d to arg_1
 }
 
 function createMarket((address,address,address,address,uint256) arg_0) // selector 0x8c1358a2 {
-    require(!msg.value);
-    if (msg.data.length - 4 < 160) {
-        revert();
-    } else {
-        var_0 = internal_5(msg.data.length);
-        var_1 = keccak256(var_0 + 160);
-        var_2 = keccak256(in0 + 64);
-        internal_2(mload(64));
-        internal_3(mload(64), uint8(storage[var_2]));
-        var_3 = keccak256(in0 + 64);
-        internal_2(mload(64));
-        internal_3(mload(64), uint8(storage[var_3]));
-        var_4 = keccak256(in0 + 64);
-        internal_2(mload(64));
-        internal_3(mload(64), !uint128(storage[var_4].m2));
-        var_5 = keccak256(in0 + 64);
-        storage[var_5].m2 = storage[var_5].m2 | uint128(block.timestamp);
-        var_6 = keccak256(in0 + 64);
-        storage[var_6] = storage[var_6] | address(mload(var_0));
-        storage[var_6].m1 = storage[var_6].m1 | address(mload(var_0 + 32));
-        storage[var_6].m2 = storage[var_6].m2 | address(mload(var_0 + 64));
-        storage[var_6].m3 = storage[var_6].m3 | address(mload(var_0 + 96));
-        storage[var_6].m4 = mload(var_0 + 128);
-        emit CreateMarket(indexed: var_1, address(mload(var_0)), address(mload(var_0 + 32)), address(mload(var_0 + 64)), address(mload(var_0 + 96)), mload(var_0 + 128));
-        if (address(mload(var_0 + 96)) != 0) {
-            var_7 = keccak256(in0 + 64);
-            var_8 = internal_8(var_7, var_0, mload(64) + 4);
-            var_9 = address(mload(var_0 + 96)).call(mload(64), var_8 - mload(64));
-            require(var_9 != 0);
-            if (var_9 != 0) {
-                if (32 > returndatasize()) {
-                }
-                internal_10(phi_14e4_2, mload(64));
-                require(phi_14e4_2 >= 32);
-                return mem[in0..in0 + in0]; // return data not recovered
-            } else {
-                return mem[in0..in0 + in0]; // return data not recovered
-            }
-        } else {
-            return mem[in0..in0 + in0]; // return data not recovered
-        }
-    }
-}
-
-function owner() view // selector 0x8da5cb5b {
-    require(!msg.value);
-    if (msg.data.length - 4 < in0) {
-        revert();
-    } else {
-        return address(storage[in1]);
-    }
-}
-
-function position(bytes32 arg_0, address arg_1) view // selector 0x93c52062 {
-    require(!msg.value);
-    if (msg.data.length - 4 < 64) {
-        revert();
-    } else {
-        var_0 = internal_36();
-        var_1 = keccak256(in1 + 64);
-        var_2 = keccak256(abi.encode(address(var_0), var_1));
-        return (storage[var_2], uint128(storage[var_2].m1), storage[var_2].m1 >> 128);
-    }
-}
-
-function supply((address,address,address,address,uint256) arg_0, uint256 arg_1, uint256 arg_2, address arg_3, bytes arg_4) // selector 0xa99aad89 {
-    require(!msg.value);
-    (var_0, var_1, var_2, var_3, var_4, var_5) = internal_16(msg.data.length);
-    var_6 = keccak256(var_0 + 160);
-    var_7 = keccak256(in1 + 64);
-    var_8 = internal_18(uint128(storage[var_7].m2) != 0, 585);
-    var_9 = internal_19();
-    internal_3(var_9, !var_8 ^ !var_6);
-    var_10 = internal_20(1047);
-    internal_21(var_1, var_5);
-    if (var_10 != 0) {
-        var_11 = keccak256(var_4 + 64);
-        internal_22(storage[var_11] >> 128, storage[var_11] & var_0, !var_8);
-    } else {
-        var_12 = keccak256(var_4 + 64);
-        var_13 = internal_14(storage[var_12] >> 128, storage[var_12] & var_0, 32);
-    }
-    var_14 = keccak256(var_4 + 64);
-    var_15 = internal_11(phi_f90_4, storage_3[var_2]);
-    storage_3[var_2] = var_15;
-    var_16 = internal_12(phi_f90_4);
-    var_17 = keccak256(var_4 + 64);
-    var_18 = internal_13(var_17, 2278, var_16, storage[var_17] >> 128);
-    var_19 = internal_12(phi_f90_4);
-    var_20 = keccak256(var_2 + 64);
-    var_21 = internal_13(var_19, storage[var_20] & var_18);
-    storage[var_20] = storage[var_20] | var_21 & var_18;
-    emit Supply(indexed: var_0, indexed: msg.sender, indexed: phi_f90_11);
-    if (address(var_1) != 0) {
-        require(extcodesize(msg.sender) != 0);
-        var_22 = internal_25(address(var_1), var_2, phi_f90_4, mload(64) + 4);
-        var_23 = msg.sender.call(mload(64), var_22 - mload(64));
-        require(var_23 != 0);
-        if (var_23 != 0) {
-            internal_28(mload(64));
-            if (var_2 != 0) {
-                revert();
-            } else {
-                internal_29(phi_f90_4, address(this), msg.sender, phi_f90_11 & phi_f90_3);
-                return mem[mload(64)..mload(64) + 64]; // return data not recovered
-            }
-        } else {
-            internal_29(phi_f90_4, address(this), msg.sender, phi_f90_11 & phi_f90_3);
-            return mem[mload(64)..mload(64) + 64]; // return data not recovered
-        }
-    } else {
-        internal_29(phi_f90_4, address(this), msg.sender, phi_f90_11 & phi_f90_3);
-        return mem[mload(64)..mload(64) + 64]; // return data not recovered
-    }
-}
-
-function isLltvEnabled(uint256 arg_0) view // selector 0xb485f3b8 {
-    require(!msg.value);
-    if (msg.data.length - 4 < 32) {
-        revert();
-    } else {
-        var_0 = keccak256(in1 + 64);
-        return uint8(storage[var_0]) != 0;
-    }
-}
-
-function liquidate((address,address,address,address,uint256) arg_0, address arg_1, uint256 arg_2, uint256 arg_3, bytes arg_4) // selector 0xd8eabcb8 {
-    require(!msg.value);
-    if (msg.data.length - 4 < 288) {
-        revert();
-    } else {
-        var_0 = internal_5(msg.data.length);
-        (var_1, var_2) = internal_17(msg.data.length, 4 + arg_4);
-        var_3 = keccak256(var_0 + 160);
-        var_4 = keccak256(in1 + 64);
-        var_5 = internal_18(uint128(storage[var_4].m2) != 0, 585);
-        var_6 = internal_19();
-        internal_3(var_6, !var_3 ^ !var_5);
-        internal_21(in1, arg_2);
-        var_7 = address(mload(arg_2 + 64)).staticcall.price();
-        require(var_7 != 0);
-        if (var_7 != 0) {
+    var_0 = free_mem;
+    // var_0 is the abi-decoded arg_0.0, arg_0.1, arg_0.2, arg_0.3
+    var_1 = keccak256(abi.encode(arg_0.0, arg_0.1, arg_0.2, arg_0.3, arg_0.4));
+    require(uint8(storage_isIrmEnabled[address(arg_0.3)]));
+    require(uint8(storage_isLltvEnabled[mload(var_0 + 128)]));
+    require(!storage_3[var_1].m2_0);
+    storage_3[var_1].m2_0 = uint128(block.timestamp);
+    storage_8[var_1].m0 = storage_8[var_1].m0 | address(arg_0.0);
+    storage_8[var_1].m1 = storage_8[var_1].m1 | address(arg_0.1);
+    storage_8[var_1].m2 = storage_8[var_1].m2 | address(arg_0.2);
+    storage_8[var_1].m3 = storage_8[var_1].m3 | address(arg_0.3);
+    storage_8[var_1].m4 = mload(var_0 + 128);
+    emit CreateMarket(indexed: var_1, address(arg_0.0), address(arg_0.1), address(arg_0.2), address(arg_0.3), mload(var_0 + 128));
+    if (address(arg_0.3) != 0) {
+        var_2 = (free_mem + 4) + 352;
+        var_3 = address(arg_0.3).call.borrowRate(address(arg_0.1), address(arg_0.2), address(arg_0.3), mload(var_0 + 128), ...); // args not recovered
+        require(var_3 != 0);
+        if (var_3 != 0) {
+            var_4 = 32;
             if (32 > returndatasize()) {
+                var_4 = returndatasize();
             }
-            internal_10(phi_e5e_9, mload(64));
-            if (phi_e5e_9 < 32) {
-                revert();
-            } else {
-                label_0x617:
-                internal_42(phi_617_8, arg_1, in1, arg_2);
-                internal_2(mload(64));
-                if (true) {
-                    while (phi_2f85_14 < 0x8c379a000000000000000000000000000000000000000000000000000000000) {
-                    }
-                    revert();
-                } else {
-                    goto phi_2f47_8; // unresolved dynamic jump
-                }
-            }
+            require(var_4 >= 32);
+            return;
         } else {
-            goto label_0x617;
+            return;
         }
-    }
-    // unstructured: unresolved dynamic jump at block 0x2f47 to var_2
-    // unstructured: unresolved dynamic jump at block 0x2f47 to phi_2f47_8
-}
-
-function flashLoan(address arg_0, uint256 arg_1, bytes arg_2) // selector 0xe0232b42 {
-    require(!msg.value);
-    if (msg.data.length - 4 < 96) {
-        revert();
-    } else {
-        var_0 = internal_0();
-        (var_1, var_2) = internal_17(msg.data.length, 4 + arg_2);
-        var_3 = internal_33();
-        internal_3(var_3, arg_1 != 0);
-        emit FlashLoan(indexed: msg.sender, indexed: address(var_0), arg_1);
-        internal_48(arg_1, msg.sender, address(var_0));
-        require(extcodesize(msg.sender) != 0);
-        var_4 = internal_25(var_2, var_1, arg_1, mload(64) + 4);
-        var_5 = msg.sender.call(mload(64), var_4 - mload(64));
-        require(var_5 != 0);
-        if (var_5 != 0) {
-            internal_28(mload(64));
-            if (in0 != 0) {
-                revert();
-            } else {
-                internal_29(arg_1, address(this), msg.sender, address(var_0));
-                return mem[in0..in0 + in1]; // return data not recovered
-            }
-        } else {
-            internal_29(arg_1, address(this), msg.sender, address(var_0));
-            return mem[in0..in0 + in1]; // return data not recovered
-        }
-    }
-}
-
-function setFeeRecipient(address arg_0) // selector 0xe74b981b {
-    require(!msg.value);
-    if (msg.data.length - 4 < 32) {
-        revert();
-    } else {
-        var_0 = internal_0();
-        var_1 = internal_1(msg.sender == address(storage[in0]), 585);
-        var_2 = internal_4();
-        internal_3(var_1 & 0xffffffffffffffffffffffff0000000000000000000000000000000000000000, var_1 & 0xffffffffffffffffffffffff0000000000000000000000000000000000000000, var_0, storage_1, 0xffffffffffffffffffffffffffffffffffffffff, var_2, var_1 & 0xffffffffffffffffffffffff0000000000000000000000000000000000000000 != storage_1);
-        storage_1 = in1 & in2 | in3;
-        emit SetFeeRecipient(indexed: in4);
-        return mem[in0..in0 + in5]; // return data not recovered
-    }
-}
-
-function setAuthorization(address arg_0, bool arg_1) // selector 0xeecea000 {
-    require(!msg.value);
-    if (msg.data.length - 4 < 64) {
-        revert();
-    } else {
-        var_0 = internal_0();
-        require(!(arg_1 - (arg_1 != 0)));
-        var_1 = keccak256(in0 + 64);
-        var_2 = keccak256(abi.encode(address(var_0), var_1));
-        var_3 = internal_4();
-        internal_3(var_3, arg_1 != 0 != uint8(storage[var_2]) != 0);
-        var_4 = keccak256(in0 + 64);
-        var_5 = keccak256(abi.encode(address(var_0), var_4));
-        storage[var_5] = uint8(arg_1 != 0) | storage[var_5];
-        emit SetAuthorization(indexed: msg.sender, indexed: msg.sender, indexed: address(var_0), arg_1 != 0);
-        return mem[in0..in0 + in1]; // return data not recovered
-    }
-}
-
-function isIrmEnabled(address arg_0) view // selector 0xf2b863ce {
-    require(!msg.value);
-    if (msg.data.length - 4 < 32) {
-        revert();
-    } else {
-        var_0 = internal_0();
-        var_1 = keccak256(in0 + 64);
-        return uint8(storage[var_1]) != 0;
-    }
-}
-
-// internal function at 0x2c5a
-function internal_0() internal returns (uint256) {
-    return (arg_0);
-}
-
-// internal function at 0x2cf3
-function internal_2(uint256 param_0) internal {
-    return;
-}
-
-// internal function at 0x2f08
-function internal_1(uint256 param_0, uint256 param_1) internal returns (uint256) {
-    internal_2(mload(64));
-    return (mload(64));
-}
-
-// internal function at 0x2f41
-function internal_3(uint256 param_0, uint256 param_1, uint256 param_2, uint256 param_3, uint256 param_4, uint256 param_5, uint256 param_6) internal {
-    if (!param_6) {
-        while (phi_2f85_5 < mload(param_5)) {
-        }
-        revert();
     } else {
         return;
     }
 }
 
-// internal function at 0x2fdd
-function internal_4(uint256 param_0, uint256 param_1) internal returns (uint256) {
-    internal_2(mload(64));
-    return (mload(64));
+function owner() view // selector 0x8da5cb5b {
+    return address(storage_owner);
 }
 
-// internal function at 0x2cd7
-function internal_6(uint256 param_0) internal {
-    return;
+function position(bytes32 arg_0, address arg_1) view // selector 0x93c52062 {
+    var_0 = arg_1;
+    return (storage_2[arg_0][address(var_0)].m0, storage_2[arg_0][address(var_0)].m1_0, storage_2[arg_0][address(var_0)].m1_16);
 }
 
-// internal function at 0x2d50
-function internal_5(uint256 param_0) internal returns (uint256) {
-    require(param_0 - 4 >= 160);
-    internal_6(mload(64));
-    if (arg_0.0 - address(arg_0.0) != 0) {
-        revert();
+function supply((address,address,address,address,uint256) arg_0, uint256 arg_1, uint256 arg_2, address arg_3, bytes arg_4) // selector 0xa99aad89 {
+    // var_24 has no stack value on this path
+    var_24 = unknown;
+    // var_25 has no stack value on this path
+    var_25 = unknown;
+    require(!msg.value);
+    (var_0, var_1, var_2, var_3, var_4, var_5) = internal_16(msg.data.length, 0);
+    var_6 = keccak256(mem[var_0..var_0 + 160] /* slice not recovered */);
+    var_7 = free_mem;
+    require(!var_7 ^ !var_6);
+    var_9 = free_mem;
+    internal_21(var_1, var_5);
+    if (var_9 != 0) {
+        var_10 = keccak256(mem[var_4..var_4 + 64] /* slice not recovered */);
+        internal_22(storage[var_10] >> 128, storage[var_10] & var_0, !var_7); // slot not recovered
+        var_23 = 0xffffffffffffffffffffffffffffffff;
+        var_24 = var_0;
+        var_25 = var_6;
     } else {
-        if (arg_0.1 - address(arg_0.1) != 0) {
-            revert();
-        } else {
-            if (arg_0.2 - address(arg_0.2) != 0) {
+        var_11 = var_10;
+        var_12 = internal_14(storage[var_11] >> 128, storage[var_11] & var_0, 32, var_1, var_2); // slot not recovered
+        var_23 = var_1;
+        var_24 = 32;
+        var_25 = var_12;
+    }
+    var_13 = var_10;
+    var_14 = (storage_3[var_13].m0_0) + (var_25);
+    storage_3[var_13].m0_0 = var_14;
+    var_15 = uint128((var_25));
+    var_16 = var_10;
+    var_17 = uint128((storage[var_16] >> 128)) + uint128((var_15)); // slot not recovered
+    var_18 = uint128((var_25));
+    var_19 = keccak256(mem[var_2..var_2 + 64] /* slice not recovered */);
+    var_20 = uint128((storage[var_19] & var_17)) + uint128((var_18)); // slot not recovered
+    storage[var_19] = storage[var_19] | var_20 & var_17; // slot not recovered
+    emit Supply(indexed: var_0, indexed: msg.sender, indexed: var_23);
+    if (address(var_1) != 0) {
+        require(extcodesize(msg.sender) != 0);
+        var_21 = ((free_mem + 4) + 31 & 0xffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffe0) + (free_mem + 4) + 96;
+        var_22 = msg.sender.call.onMorphoSupply(...); // args not recovered
+        require(var_22 != 0);
+        if (var_22 != 0) {
+            if (var_2 != 0) {
                 revert();
             } else {
-                if (arg_0.3 - address(arg_0.3) != 0) {
-                    revert();
-                } else {
-                    return (mload(64));
-                }
             }
+        } else {
+            internal_29(var_25, address(this), msg.sender, var_23 & var_24);
+            return mem[free_mem..free_mem + 64]; // return data not recovered
         }
+        internal_29(var_25, address(this), msg.sender, var_23 & var_24);
+    } else {
+        internal_29(var_25, address(this), msg.sender, var_23 & var_24);
+        return mem[free_mem..free_mem + 64]; // return data not recovered
     }
+    return mem[free_mem..free_mem + 64]; // return data not recovered
 }
 
-// internal function at 0x3221
-function internal_7(uint256 param_0, uint256 param_1) internal returns (uint256) {
-    require(param_1 - param_0 <= param_1, Panic(17));
-    return (param_1 - param_0);
+function isLltvEnabled(uint256 arg_0) view // selector 0xb485f3b8 {
+    return uint8(storage_isLltvEnabled[arg_0]) != 0;
 }
 
-// internal function at 0x304f
-function internal_8(uint256 param_0, uint256 param_1, uint256 param_2) internal returns (uint256) {
-    return (param_2 + 352);
+function liquidate((address,address,address,address,uint256) arg_0, address arg_1, uint256 arg_2, uint256 arg_3, bytes arg_4) // selector 0xd8eabcb8 {
+    (var_1, var_2) = internal_17(msg.data.length, 4 + arg_4);
+    var_3 = keccak256(abi.encode(arg_0.0, arg_0.1, arg_0.2, arg_0.3, arg_0.4));
+    var_4 = free_mem;
+    require(!var_3 ^ !var_4);
+    internal_21(0, arg_2);
+    var_6 = unknown.staticcall.price();
+    require(var_6 != 0);
+    var_8 = var_2;
+    if (var_6 != 0) {
+        var_9 = 32;
+        if (32 > returndatasize()) {
+            var_9 = returndatasize();
+        }
+        if (var_9 < 32) {
+            revert();
+        } else {
+            var_8 = abi.decode(returndata, (uint256));
+            label_0x617:
+            internal_39(var_8, arg_1, 0, arg_2);
+        }
+    } else {
+        goto label_0x617;
+    }
+    if (true) {
+        var_7 = 0;
+        while (var_7 < 0x8c379a000000000000000000000000000000000000000000000000000000000) {
+            var_7 = 32 + phi_2fc6_14;
+        }
+        revert(Error(string));
+    } else {
+        goto var_8; // unresolved dynamic jump
+    }
+    // unresolved phi origins: phi_2fc6_14
+    // unstructured: unresolved dynamic jump at block 0x2f47 to var_2
+    // unstructured: unresolved dynamic jump at block 0x2f47 to phi_2f47_8
 }
 
-// internal function at 0x383b
-function internal_9(uint256 param_0, uint256 param_1) internal returns (uint256) {
-    require((param_1 * param_0 / in2 == in3) | !in2 != 0, Panic(17));
-    return (param_1 * param_0);
-}
-
-// internal function at 0x2d0f
-function internal_10(uint256 param_0, uint256 param_1, uint256 param_2, uint256 param_3, uint256 param_4) internal {
+function flashLoan(address arg_0, uint256 arg_1, bytes arg_2) // selector 0xe0232b42 {
+    var_0 = arg_0;
+    (var_1, var_2) = internal_17(msg.data.length, 4 + arg_2);
+    require(arg_1 != 0);
+    emit FlashLoan(indexed: msg.sender, indexed: address(var_0), arg_1);
+    internal_42(arg_1, msg.sender, address(var_0));
+    require(extcodesize(msg.sender) != 0);
+    var_4 = ((free_mem + 4) + 31 & 0xffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffe0) + (free_mem + 4) + 96;
+    var_5 = msg.sender.call.onMorphoFlashLoan(...); // args not recovered
+    require(var_5 != 0);
+    if (var_5 != 0) {
+        if (false) {
+            revert();
+        } else {
+            internal_29(arg_1, address(this), msg.sender, address(var_0));
+        }
+    } else {
+        internal_29(arg_1, address(this), msg.sender, address(var_0));
+        return;
+    }
     return;
 }
 
-// internal function at 0x316b
-function internal_11(uint256 param_0, uint256 param_1, uint256 param_2, uint256 param_3) internal returns (uint256) {
-    require(param_3 <= param_3 + param_2, Panic(17));
-    return (param_3 + param_2);
+function setFeeRecipient(address arg_0) // selector 0xe74b981b {
+    var_0 = arg_0;
+    var_1 = free_mem;
+    require(var_1 & 0xffffffffffffffffffffffff0000000000000000000000000000000000000000 != storage_feeRecipient);
+    storage_feeRecipient = 0 | unknown;
+    emit SetFeeRecipient(indexed: unknown);
+    return mem[unknown..unknown + unknown]; // return data not recovered
+    // unstructured: 3 line(s) read operands lost in analysis, rendered unknown
 }
 
-// internal function at 0x3c78
-function internal_12(uint256 param_0) internal returns (uint256) {
-    internal_2(mload(64));
-    internal_3(mload(64), param_0 <= 0xffffffffffffffffffffffffffffffff);
-    return (uint128(param_0));
+function setAuthorization(address arg_0, bool arg_1) // selector 0xeecea000 {
+    var_0 = arg_0;
+    require(!(arg_1 - (arg_1 != 0)));
+    require(arg_1 != 0 != uint8(storage_isAuthorized[msg.sender][address(var_0)]) != 0);
+    storage_isAuthorized[msg.sender][address(var_0)] = uint8(arg_1 != 0) | storage_isAuthorized[msg.sender][address(var_0)];
+    emit SetAuthorization(indexed: msg.sender, indexed: msg.sender, indexed: address(var_0), arg_1 != 0);
+    return;
 }
 
-// internal function at 0x3178
-function internal_13(uint256 param_0, uint256 param_1, uint256 param_2, uint256 param_3) internal returns (uint256) {
-    require(uint128(param_3) + uint128(param_2) <= 0xffffffffffffffffffffffffffffffff, Panic(17));
-    return (uint128(param_3) + uint128(param_2));
+function isIrmEnabled(address arg_0) view // selector 0xf2b863ce {
+    var_0 = arg_0;
+    return uint8(storage_isIrmEnabled[address(var_0)]) != 0;
 }
 
 // internal function at 0x384e
 function internal_15(uint256 param_0, uint256 param_1) internal returns (uint256) {
     require(param_0 != 0, Panic(18));
-    return (in2 / in3);
+    return (unknown / unknown);
 }
 
 // internal function at 0x3be8
-function internal_14(uint256 param_0, uint256 param_1, uint256 param_2) internal returns (uint256) {
-    require(in5 <= param_0 + 1000000, Panic(17));
-    if (in4 > in4 + 1) {
+function internal_14(uint256 param_0, uint256 param_1, uint256 param_2, uint256 param_3, uint256 param_4) internal returns (uint256) {
+    require(param_4 <= param_0 + 1e6, Panic(17));
+    if (param_3 > param_3 + 1) {
         revert(Panic(17));
     } else {
-        if (!((in3 * (param_0 + 1000000) / in3 == param_0 + 1000000) | !in3)) {
+        if (!((unknown * (param_0 + 1e6) / unknown == param_0 + 1e6) | !unknown)) {
             revert(Panic(17));
         } else {
-            var_0 = internal_15(in4 + 1, in3 * (param_0 + 1000000));
+            var_0 = internal_15(param_3 + 1, unknown * (param_0 + 1e6));
             return (var_0);
         }
     }
@@ -880,172 +671,139 @@ function internal_17(uint256 param_0, uint256 param_1) internal returns (uint256
 }
 
 // internal function at 0x2e16
-function internal_16(uint256 param_0) internal returns (uint256, uint256, uint256, uint256, uint256, uint256) {
+function internal_16(uint256 param_0, uint256 param_1) internal returns (uint256, uint256, uint256, uint256, uint256, uint256) {
     require(param_0 - 4 >= 288);
-    var_0 = internal_5(param_0);
+    var_0 = free_mem;
+    // var_0 is the abi-decoded arg_0.0, arg_0.1, arg_0.2, arg_0.3
     if (arg_3 - address(arg_3) != 0) {
         revert();
     } else {
         if (arg_4 > 18446744073709551615) {
             revert();
         } else {
-            (var_1, var_2) = internal_17(in1, 4 + arg_4);
+            (var_1, var_2) = internal_17(unknown, 4 + arg_4);
             return (var_0, arg_1, arg_2, arg_3, var_1, var_2);
         }
     }
 }
 
-// internal function at 0x3016
-function internal_18(uint256 param_0, uint256 param_1) internal returns (uint256) {
-    internal_2(mload(64));
-    return (mload(64));
-}
-
-// internal function at 0x30f9
-function internal_19(uint256 param_0) internal returns (uint256) {
-    internal_2(mload(64));
-    return (mload(64));
-}
-
-// internal function at 0x3132
-function internal_20(uint256 param_0) internal returns (uint256) {
-    internal_2(mload(64));
-    return (mload(64));
-}
-
 // internal function at 0x336e
 function internal_21(uint256 param_0, uint256 param_1, uint256 param_2, uint256 param_3) internal {
-    var_0 = internal_7(uint128(storage_3[param_2].m2), block.timestamp);
+    var_0 = (block.timestamp) - (storage_3[param_2].m2_0);
     if (!var_0) {
         return;
     } else {
+        var_20 = 64;
         if (address(mload(param_3 + 96)) != 0) {
-            var_1 = internal_8(__mapslot(param_2, 3), param_3, mload(64) + 4);
-            var_2 = address(mload(param_3 + 96)).call(mload(64), var_1 - mload(64));
+            var_1 = (free_mem + 4) + 352;
+            var_2 = unknown.call.borrowRate(...); // args not recovered
             require(var_2 != 0);
+            var_21 = 0;
             if (var_2 != 0) {
+                var_22 = 32;
                 if (32 > returndatasize()) {
+                    var_22 = returndatasize();
                 }
-                internal_10(phi_3645_12, mload(64));
-                require(phi_3645_12 >= 32);
+                require(var_22 >= 32);
+                var_21 = abi.decode(returndata, (uint256));
                 label_0x345f:
-                var_3 = internal_9(var_0, phi_345f_0);
-                var_4 = internal_9(phi_34b0_22, phi_34b0_22);
-                var_5 = internal_9(phi_34c7_20, phi_34c7_25 / 2000000000000000000);
-                var_6 = internal_11(phi_34e9_26, phi_34e9_24);
-                var_7 = internal_11(phi_34f0_24, phi_34f0_25);
-                var_8 = internal_9(phi_34f5_23, uint128(storage_3[param_2].m1));
-                var_9 = internal_12(phi_34fb_21 / 1000000000000000000);
-                var_10 = internal_13(phi_3506_21, uint128(storage_3[param_2].m1));
-                storage_3[param_2].m1 = storage_3[param_2].m1 | uint128(phi_3521_24);
-                var_11 = internal_12(phi_3521_14);
-                var_12 = internal_13(phi_3552_22, uint128(storage_3[param_2]));
-                storage_3[param_2] = storage_3[param_2] | uint128(phi_356b_25);
-                if (storage_3[param_2].m2 >> 128 != 0) {
-                    var_13 = internal_9(storage_3[param_2].m2 >> 128, phi_35aa_14);
-                    var_14 = internal_7(phi_35bf_23 / 1000000000000000000, uint128(storage_3[param_2]));
-                    var_15 = internal_14(storage_3[param_2] >> 128, phi_35ce_16, phi_35ce_15);
-                    var_16 = internal_11(phi_35e1_14, storage_2[param_2][address(storage_1)]);
-                    storage_2[param_2][address(storage_1)] = phi_3602_15;
-                    var_17 = internal_12(phi_3602_12);
-                    var_18 = internal_13(__mapslot(param_2, 3), 2278, phi_3610_15, storage_3[param_2] >> 128);
-                }
-                log(topics: [96, 0x9d9bd501d0657d7dfe415f779a620a62b78bc508ddc0891fbbd8b7ac0f8fce87], data: mem[param_2..]); // event not recovered
-                label_0x33cf:
-                var_19 = keccak256(3);
-                storage[var_19].m2 = storage[var_19].m2 | block.timestamp & phi_33cf_3;
+                var_3 = (var_21) * (var_0);
             } else {
                 goto label_0x345f;
             }
+            var_4 = ((var_3)) * ((var_3));
+            var_5 = ((var_4) / 2e18) * ((phi_34b0_22));
+            var_6 = ((phi_34c7_20)) + ((phi_34c7_25 / 2e18));
+            var_7 = ((var_6)) + (((var_5) / 3e18));
+            var_8 = (storage_3[param_2].m1_0) * ((var_7));
+            var_9 = uint128(((var_8) / 1e18));
+            var_10 = uint128((storage_3[param_2].m1_0)) + uint128(((var_9)));
+            storage_3[param_2].m1_0 = uint128(var_10);
+            var_11 = uint128((((phi_34fb_21 / 1e18))));
+            var_12 = uint128((storage_3[param_2].m0_0)) + uint128(((var_11)));
+            storage_3[param_2].m0_0 = uint128(var_12);
+            if (storage_3[param_2].m2_16 != 0) {
+                var_13 = ((((phi_3521_14)))) * (storage_3[param_2].m2_16);
+                var_14 = (storage_3[param_2].m0_0) - ((var_13) / 1e18);
+                var_15 = internal_14(storage_3[param_2].m0_16, var_14, phi_35bf_23 / 1e18, phi_35aa_14, 0xffffffffffffffffffffffffffffffffffffffff);
+                var_16 = (storage_2[param_2][address(storage_feeRecipient)].m0) + ((var_15));
+                storage_2[param_2][address(storage_feeRecipient)].m0 = var_16;
+                var_17 = uint128(((phi_35e1_14)));
+                var_18 = storage_3[param_2].m0_16 + uint128(((var_17)));
+            }
+            emit AccrueInterest(...); // event data not recovered
+            var_20 = 2;
+            label_0x33cf:
+            var_19 = keccak256(mem[3..3 + 0] /* slice not recovered */);
+            storage[var_19].m2 = storage[var_19].m2 | block.timestamp & var_20; // slot not recovered
         } else {
             goto label_0x33cf;
         }
     }
+    // unresolved phi origins: phi_34b0_22, phi_34c7_20, phi_34c7_25, phi_34fb_21
+    // unresolved phi origins: phi_3521_14, phi_35aa_14, phi_35bf_23, phi_35e1_14
 }
 
 // internal function at 0x7d4
 function internal_23(uint256 param_0, uint256 param_1) internal returns (uint256) {
     require(param_0 != 0, Panic(18));
-    return (in2 / in3);
+    return (unknown / unknown);
 }
 
 // internal function at 0x3c55
 function internal_22(uint256 param_0, uint256 param_1, uint256 param_2) internal {
     require(param_1 <= param_1 + 1, Panic(17));
-    if (param_0 > param_0 + 1000000) {
+    if (param_0 > param_0 + 1e6) {
         revert(Panic(17));
     } else {
-        var_0 = internal_9(param_1 + 1, param_2);
-        if (param_0 + 1000000 - 1 > param_0 + 1000000) {
+        var_0 = (param_2) * (param_1 + 1);
+        if (param_0 + 1e6 - 1 > param_0 + 1e6) {
             revert(Panic(17));
         } else {
-            if (var_0 > var_0 + param_0 + 1000000 - 1) {
+            if (var_0 > var_0 + param_0 + 1e6 - 1) {
                 revert(Panic(17));
             } else {
-                var_1 = internal_23(param_0 + 1000000, var_0 + param_0 + 1000000 - 1);
-                goto phi_371d_0; // unresolved dynamic jump
+                var_1 = internal_23(param_0 + 1e6, var_0 + param_0 + 1e6 - 1);
+                var_2 = 14109;
+                var_2 = var_1;
+                goto var_2; // unresolved dynamic jump
             }
         }
     }
 }
 
-// internal function at 0x322e
-function internal_24(uint256 param_0, uint256 param_1, uint256 param_2, uint256 param_3) internal returns (uint256) {
-    require(uint128(param_3) - uint128(param_2) <= 0xffffffffffffffffffffffffffffffff, Panic(17));
-    return (uint128(param_3) - uint128(param_2));
-}
-
-// internal function at 0x319c
-function internal_25(uint256 param_0, uint256 param_1, uint256 param_2, uint256 param_3) internal returns (uint256) {
-    return ((param_3 + 31 & 0xffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffe0) + param_3 + 96);
-}
-
-// internal function at 0x389b
-function internal_26(uint256 param_0, uint256 param_1) internal returns (uint256) {
-    internal_2(mload(64));
-    return (mload(64));
-}
-
-// internal function at 0x38d4
-function internal_27() internal returns (uint256) {
-    if (!returndatasize()) {
-        return (96);
-    } else {
-        internal_10((returndatasize() + 31 & 0xffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffe0) + 32, mload(64));
-        return (mload(64));
+// internal function at 0x2f85
+function internal_31(uint256 param_0, uint256 param_1, uint256 param_2, uint256 param_3, uint256 param_4, uint256 param_5, uint256 param_6, uint256 param_7, uint256 param_8) internal {
+    while (param_7 + phi_2f85_3 < param_6) {
     }
+    revert();
+    // unresolved phi origins: phi_2f85_3
 }
 
-// internal function at 0x2cc3
-function internal_28(uint256 param_0) internal {
-    return;
-}
-
-// internal function at 0x3932
-function internal_30(uint256 param_0, uint256 param_1) internal returns (uint256) {
-    require(param_0 - param_1 >= 32);
-    if (mload(param_1) - (mload(param_1) != 0) != 0) {
-        revert();
-    } else {
-        return (mload(param_1));
+// internal function at 0x3ab9
+function internal_29(uint256 param_0, uint256 param_1, uint256 param_2, uint256 param_3) internal {
+    var_1 = param_2.call.transferFrom(...); // args not recovered
+    var_2 = (!returndatasize()) ? (96) : (free_mem);
+    require(var_1);
+    var_4 = !mload(var_2);
+    if (mload(var_2) != 0) {
+        var_3 = mload((var_2 + 32));
+        var_4 = var_3;
     }
-}
-
-// internal function at 0x2c7d
-function internal_32() internal returns (uint256) {
-    return (arg_2);
-}
-
-// internal function at 0x32c2
-function internal_33(uint256 param_0) internal returns (uint256) {
-    internal_2(mload(64));
-    return (mload(64));
+    if (!var_4) {
+        require(0 < 0x8c379a000000000000000000000000000000000000000000000000000000000, Error(string));
+        internal_31(0, free_mem, 0x8c379a000000000000000000000000000000000000000000000000000000000, free_mem, 32, free_mem, 32, unknown, unknown);
+        return;
+    } else {
+        goto 0; // unresolved dynamic jump
+    }
 }
 
 // internal function at 0x2e98
-function internal_34(uint256 param_0) internal returns (uint256, uint256, uint256, uint256, uint256) {
+function internal_34(uint256 param_0, uint256 param_1) internal returns (uint256, uint256, uint256, uint256, uint256) {
     require(param_0 - 4 >= 288);
-    var_0 = internal_5(in1);
+    var_0 = free_mem;
+    // var_0 is the abi-decoded arg_0.0, arg_0.1, arg_0.2, arg_0.3
     if (arg_3 - address(arg_3) != 0) {
         revert();
     } else {
@@ -1057,42 +815,28 @@ function internal_34(uint256 param_0) internal returns (uint256, uint256, uint25
     }
 }
 
-// internal function at 0x3328
-function internal_35(uint256 param_0, uint256 param_1) internal returns (uint256) {
-    if (msg.sender != address(param_1)) {
-        return (uint8(storage_6[address(param_1)][msg.sender]));
-    } else {
-        return (msg.sender == address(param_1));
-    }
-}
-
-// internal function at 0x2ca0
-function internal_36() internal returns (uint256) {
-    return (arg_0.1);
-}
-
 // internal function at 0x3c0d
-function internal_37(uint256 param_0, uint256 param_1, uint256 param_2) internal returns (uint256) {
-    require(param_1 + 1 >= in3, Panic(17));
-    if (in4 > in4 + 1000000) {
+function internal_36(uint256 param_0, uint256 param_1, uint256 param_2, uint256 param_3) internal returns (uint256) {
+    require(param_1 + 1 >= unknown, Panic(17));
+    if (param_3 > param_3 + 1e6) {
         revert(Panic(17));
     } else {
         if (!((param_0 * (param_1 + 1) / param_0 == param_1 + 1) | !param_0)) {
             revert(Panic(17));
         } else {
-            var_0 = internal_15(in4 + 1000000, param_0 * (param_1 + 1));
+            var_0 = internal_15(param_3 + 1e6, param_0 * (param_1 + 1));
             return (var_0);
         }
     }
 }
 
 // internal function at 0x3c33
-function internal_38(uint256 param_0, uint256 param_1, uint256 param_2) internal {
-    require(param_0 <= param_0 + 1000000, Panic(17));
+function internal_37(uint256 param_0, uint256 param_1, uint256 param_2) internal {
+    require(param_0 <= param_0 + 1e6, Panic(17));
     if (param_1 > param_1 + 1) {
         revert(Panic(17));
     } else {
-        var_0 = internal_9(param_0 + 1000000, param_2);
+        var_0 = (param_2) * (param_0 + 1e6);
         if (param_1 > param_1 + 1) {
             revert(Panic(17));
         } else {
@@ -1100,866 +844,78 @@ function internal_38(uint256 param_0, uint256 param_1, uint256 param_2) internal
                 revert(Panic(17));
             } else {
                 var_1 = internal_23(param_1 + 1, var_0 + param_1);
-                goto phi_371d_0; // unresolved dynamic jump
+                var_2 = 14109;
+                var_2 = var_1;
+                goto var_2; // unresolved dynamic jump
             }
         }
     }
 }
 
-// internal function at 0x3823
-function internal_39(uint256 param_0) internal returns (uint256) {
-    return (32 + (in1 << 5));
-}
-
-// internal function at 0x32fb
-function internal_40(uint256 param_0) internal returns (uint256) {
-    require(param_0 != 0xffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffff, Panic(17));
-    return (1 + in1);
-}
-
 // internal function at 0x376d
-function internal_42(uint256 param_0, uint256 param_1, uint256 param_2, uint256 param_3) internal {
-    internal_22(storage_3[param_2].m1 >> 128, uint128(storage_3[param_2].m1), uint128(storage_2[param_2][address(param_1)].m1));
-    var_0 = keccak256(65);
-    var_1 = keccak256(65);
-    var_2 = internal_9(storage[var_1 + param_0] >> param_3);
-    var_3 = internal_9(mload(param_3 + 128), var_2 / 0xc097ce7bc90715b34b9f1000000000);
+function internal_39(uint256 param_0, uint256 param_1, uint256 param_2, uint256 param_3) internal {
+    internal_22(storage_3[param_2].m1_16, storage_3[param_2].m1_0, storage_2[param_2][address(param_1)].m1_0);
+    var_0 = keccak256(mem[64..64 + 1] /* slice not recovered */);
+    var_1 = var_0;
+    var_2 = (storage[var_1 + param_0] >> param_3) * (1e36); // slot not recovered
+    var_3 = (var_2 / 1e36) * (mload((var_2 / 1e36) + 128));
     goto address(param_1); // unresolved dynamic jump
 }
 
 // internal function at 0x367c
-function internal_41(uint256 param_0, uint256 param_1, uint256 param_2) internal returns (uint256) {
-    if (!uint128(storage_2[param_1][address(param_0)].m1)) {
+function internal_38(uint256 param_0, uint256 param_1, uint256 param_2) internal returns (uint256) {
+    if (!storage_2[param_1][address(param_0)].m1_0) {
         return (1);
     } else {
-        var_0 = address(mload(param_2 + 64)).staticcall.price();
+        var_0 = unknown.staticcall.price();
         require(var_0 != 0);
+        var_1 = 0;
         if (var_0 != 0) {
+            var_2 = 32;
             if (32 > returndatasize()) {
+                var_2 = returndatasize();
             }
-            internal_10(phi_372e_8, mload(64));
-            require(phi_372e_8 >= 32);
-            internal_42(phi_3710_2, param_0, param_1, param_2);
-            return (in3);
+            require(var_2 >= 32);
+            var_1 = abi.decode(returndata, (uint256));
+            internal_39(var_1, param_0, param_1, param_2);
         } else {
-            internal_42(phi_3710_2, param_0, param_1, param_2);
-            return (in3);
+            internal_39(var_1, param_0, param_1, param_2);
+            return (unknown);
         }
+        return (unknown);
     }
-}
-
-// internal function at 0x3250
-function internal_43(uint256 param_0, uint256 param_1, uint256 param_2) internal returns (uint256) {
-    internal_2(mload(64));
-    return (mload(64));
-}
-
-// internal function at 0x2f85
-function internal_44(uint256 param_0, uint256 param_1, uint256 param_2, uint256 param_3, uint256 param_4, uint256 param_5, uint256 param_6) internal {
-    while (phi_2f85_3 < param_6) {
-    }
-    revert();
-}
-
-// internal function at 0x3289
-function internal_45(uint256 param_0, uint256 param_1, uint256 param_2, uint256 param_3, uint256 param_4, uint256 param_5) internal returns (uint256) {
-    internal_2(mload(64));
-    return (mload(64));
-}
-
-// internal function at 0x31e8
-function internal_46(uint256 param_0, uint256 param_1) internal returns (uint256) {
-    internal_2(mload(64));
-    return (mload(64));
 }
 
 // internal function at 0x3a06
-function internal_47(uint256 param_0, uint256 param_1, uint256 param_2, uint256 param_3) internal {
+function internal_43(uint256 param_0, uint256 param_1, uint256 param_2, uint256 param_3, uint256 param_4) internal {
     var_0 = param_0.call(param_1, mload(param_3));
-    var_1 = internal_27();
-    internal_2(mload(64));
-    internal_3(mload(64), var_0);
+    var_1 = (!returndatasize()) ? (96) : (free_mem);
+    require(var_0);
+    var_4 = !mload(var_1);
     if (mload(var_1) != 0) {
-        var_2 = internal_30(var_1 + mload(var_1) + 32, var_1 + 32);
+        var_2 = mload((var_1 + 32));
+        var_4 = var_2;
     }
-    internal_2(mload(64));
-    if (!phi_2f41_1) {
-        while (phi_2f85_5 < 0x8c379a000000000000000000000000000000000000000000000000000000000) {
+    if (!var_4) {
+        var_3 = 0;
+        while (var_3 < 0x8c379a000000000000000000000000000000000000000000000000000000000) {
+            var_3 = 32 + phi_2fc6_5;
         }
-        revert();
+        revert(Error(string));
     } else {
         return;
     }
+    // unresolved phi origins: phi_2fc6_5
 }
 
 // internal function at 0x394a
-function internal_48(uint256 param_0, uint256 param_1, uint256 param_2) internal {
-    var_0 = internal_26(extcodesize(address(param_2)) != 0, 585);
-    internal_47(mload(64), param_0, mload(64), mload(64) + 36 + 64);
-    internal_10(0, 0, address(param_2), mload(64) + 32 - param_1, 0);
+function internal_42(uint256 param_0, uint256 param_1, uint256 param_2) internal {
+    internal_43(free_mem, param_0, free_mem, free_mem + 36 + 64, free_mem + 32);
     return;
 }
 
-// internal function at 0x0
-function internal_31() internal {
-    while (msg.data.length >= 4) {
-        if (330252341 == msg.sig) {
-            require(!msg.value);
-            if (msg.data.length - 4 < 32) {
-                revert();
-            } else {
-                var_0 = internal_0();
-                var_1 = internal_1();
-                internal_3(var_1, msg.sender == address(storage_0));
-                var_2 = internal_4();
-                internal_3(var_2, address(var_0) != address(storage_0));
-                storage_0 = storage_0 | address(var_0);
-                emit SetOwner(indexed: address(var_0));
-                return;
-            }
-        } else {
-            if (354163422 == msg.sig) {
-                if (msg.value != 0) {
-                    revert();
-                } else {
-                    if (msg.data.length - 4 < 160) {
-                        revert();
-                    } else {
-                        var_3 = internal_5(msg.data.length);
-                        var_4 = keccak256(var_3 + 160);
-                        internal_2(128);
-                        label_0x249:
-                        label_0x2f41:
-                        if (!phi_2f41_62) {
-                            while (phi_2f85_66 < 0x8c379a000000000000000000000000000000000000000000000000000000000) {
-                            }
-                            revert("");
-                        } else {
-                        }
-                    }
-                }
-            } else {
-                if (548892289 == msg.sig) {
-                    if (msg.value != 0) {
-                        revert();
-                    } else {
-                        (var_5, var_6, var_7, var_8, var_9, var_10) = internal_16(msg.data.length);
-                        var_11 = keccak256(var_5 + 160);
-                        var_12 = internal_18(uint128(storage_3[var_11].m2) != 0, 585);
-                        var_13 = internal_19(7585);
-                        var_14 = internal_20(5592);
-                        internal_21(var_6, var_9);
-                        if (var_14 != 0) {
-                            var_15 = keccak256(var_7 + 64);
-                            internal_22(storage[var_15].m1 >> 128, storage[var_15].m1 & phi_2af7_65, 3);
-                        } else {
-                            var_16 = keccak256(var_7 + 64);
-                            var_17 = internal_14(storage[var_16].m1 >> 128, storage[var_16].m1 & phi_2950_65, phi_2950_64);
-                        }
-                        var_18 = internal_12(phi_2971_65);
-                        var_19 = keccak256(var_7 + 64);
-                        var_20 = keccak256(var_7 + 64);
-                        var_21 = internal_24(var_18, storage[var_20].m1 & phi_2950_65);
-                        storage[var_20].m1 = storage[var_20].m1 | var_21 & phi_2950_65;
-                        var_22 = internal_12(phi_29a1_65);
-                        var_23 = keccak256(phi_29a1_68 + 64);
-                        var_24 = internal_24(var_23 + 1, 2278, var_22, storage[var_23].m1 >> 128);
-                        var_25 = keccak256(!var_12 + 64);
-                        var_26 = internal_12((storage[var_25].m1 & var_24 > phi_29f0_65) * ((storage[var_25].m1 & var_24) - phi_29f0_65));
-                        var_27 = keccak256(!var_12 + 64);
-                        storage[var_27].m1 = storage[var_27].m1 & phi_2950_65 | var_26 & var_24;
-                        emit Repay(indexed: phi_2971_73, indexed: msg.sender, indexed: var_6);
-                        if (address(phi_291d_62) != 0) {
-                            require(extcodesize(msg.sender) != 0);
-                            var_28 = internal_25(address(phi_291d_62), var_7, phi_2a0f_65, 132);
-                            var_29 = msg.sender.call(128, var_28 - 128);
-                            require(var_29 != 0);
-                            if (var_29 != 0) {
-                                internal_28(128);
-                            }
-                            var_30 = internal_29(phi_105a_65, address(this), msg.sender, mload(phi_105a_68) & phi_105a_64);
-                            return mem[mload(phi_1070_65)..mload(phi_1070_65) + phi_1070_65]; // return data not recovered
-                        } else {
-                            label_0x3ab9:
-                            var_31 = internal_26(extcodesize(address(mload(phi_29a1_68) & phi_2a0f_64)) != 0, 585);
-                            internal_6(128);
-                            var_32 = msg.sender.call{value: address(this)}.transferFrom(0);
-                            var_33 = internal_27();
-                            internal_2(128);
-                            internal_3(128, var_32);
-                            if (mload(var_33) != 0) {
-                                var_34 = internal_30(var_33 + mload(var_33) + 32, var_33 + 32);
-                            }
-                            internal_2(128);
-                            goto label_0x2f41;
-                        }
-                    }
-                } else {
-                    if (596469113 == msg.sig) {
-                        if (msg.value != 0) {
-                            revert();
-                        } else {
-                            if (msg.data.length - 4 < 256) {
-                                revert();
-                            } else {
-                                var_35 = internal_5(msg.data.length);
-                                var_36 = internal_32();
-                                (var_37, var_38) = internal_17(msg.data.length, 4 + arg_3);
-                                var_39 = keccak256(var_35 + 160);
-                                var_40 = internal_18(uint128(storage_3[var_39].m2) != 0, 585);
-                                var_41 = internal_33(1047);
-                                var_42 = internal_20();
-                                internal_3(var_42, address(var_37) != 0);
-                                var_43 = internal_12(var_38);
-                                var_44 = keccak256(var_36 + 64);
-                                var_45 = keccak256(var_36 + 64);
-                                var_46 = internal_13(var_45 + 1, 2278, var_43, storage[var_45].m1 >> 128);
-                                emit SupplyCollateral(indexed: var_46, indexed: msg.sender, indexed: var_41, 0xffffffffffffffffffffffffffffffffffffffff);
-                                if (var_40 != 0) {
-                                    require(extcodesize(msg.sender) != 0);
-                                    var_47 = internal_25(var_40, address(var_37), 0xffffffffffffffffffffffffffffffffffffffff, 132);
-                                    var_48 = msg.sender.call(128, var_47 - 128);
-                                    require(var_48 != 0);
-                                    if (var_48 != 0) {
-                                        internal_28(128);
-                                    }
-                                    label_0x282e:
-                                    goto label_0x3ab9;
-                                } else {
-                                    goto label_0x282e;
-                                }
-                            }
-                        }
-                    } else {
-                        if (726597948 == msg.sig) {
-                            if (msg.value != 0) {
-                                revert();
-                            } else {
-                                if (msg.data.length - 4 < 192) {
-                                    revert();
-                                } else {
-                                    var_49 = internal_5(msg.data.length);
-                                    var_50 = internal_1(msg.sender == address(storage_0), 585);
-                                    var_51 = keccak256(0x139d6f58e9a127229667c8e3b36e88890a66cfc8ab1024ddc513e189e125b7fb);
-                                    var_52 = keccak256(var_49 + 64);
-                                    var_53 = internal_18(uint128(storage[var_52].m2) != 0, 585);
-                                    var_54 = keccak256(var_51 + 64);
-                                    var_55 = internal_4(9965 != storage[var_54].m2 >> 128, 585);
-                                    internal_2(128);
-                                    internal_3(128, 0xffffffffffffffffffffffffffffffff <= 250000000000000000);
-                                    internal_21(var_51, 0x139d6f58e9a127229667c8e3b36e88890a66cfc8ab1024ddc513e189e125b75b, var_53, var_55);
-                                    var_56 = keccak256(phi_2697_61 + 64);
-                                    storage[var_56].m2 = uint128(storage[var_56].m2) | uint128(var_50) << 128 & 0xffffffffffffffffffffffffffffffff00000000000000000000000000000000;
-                                    log(topics: [phi_2697_63, phi_2697_62], data: mem[128..]); // event not recovered
-                                    return mem[phi_2697_61..phi_2697_61 + phi_2697_61]; // return data not recovered
-                                }
-                            }
-                        } else {
-                            if (742166871 == msg.sig) {
-                                if (msg.value != 0) {
-                                    revert();
-                                } else {
-                                    if (msg.data.length - 4 < 32) {
-                                        revert();
-                                    } else {
-                                        return (address(storage_8[arg_0.0]), address(storage_8[arg_0.0].m1), address(storage_8[arg_0.0].m2), address(storage_8[arg_0.0].m3), storage_8[arg_0.0].m4);
-                                    }
-                                }
-                            } else {
-                                if (910484757 == msg.sig) {
-                                    if (msg.value != 0) {
-                                        revert();
-                                    } else {
-                                        if (msg.data.length - 4 < 0) {
-                                            revert();
-                                        } else {
-                                            return 0xec6ac4ec6469375712b671d38548b711c7a4a17b4db99be41e0eb9f28cafdd2d;
-                                        }
-                                    }
-                                } else {
-                                    if (1183860800 == msg.sig) {
-                                        if (msg.value != 0) {
-                                            revert();
-                                        } else {
-                                            if (msg.data.length - 4 < 0) {
-                                                revert();
-                                            } else {
-                                                return address(storage_1);
-                                            }
-                                        }
-                                    } else {
-                                        if (1301850427 == msg.sig) {
-                                            if (msg.value != 0) {
-                                                revert();
-                                            } else {
-                                                if (msg.data.length - 4 < 32) {
-                                                    revert();
-                                                } else {
-                                                    var_57 = internal_1(msg.sender == address(storage_0), 585);
-                                                    var_58 = keccak256(0x297b80e7a896fad470c630f6575072d609bde997260ff3db851939405ec29179);
-                                                    var_59 = internal_4(!uint8(storage[var_58]), 585);
-                                                    internal_2(128);
-                                                    internal_3(128, var_59 < 1000000000000000000);
-                                                    storage_128[var_59] = storage_128[var_59] | 1;
-                                                    log(topics: [arg_0.0], data: mem[128..]); // event not recovered
-                                                    return var_59;
-                                                }
-                                            }
-                                        } else {
-                                            if (1356385611 == msg.sig) {
-                                                if (msg.value != 0) {
-                                                    revert();
-                                                } else {
-                                                    (var_60, var_61, var_62, var_63, var_64) = internal_34(msg.data.length);
-                                                    var_65 = keccak256(var_60 + 160);
-                                                    var_66 = internal_18(uint128(storage_3[var_65].m2) != 0, 585);
-                                                    var_67 = internal_19();
-                                                    internal_3(var_67, !var_66 ^ !phi_20df_61);
-                                                    var_68 = internal_20();
-                                                    internal_3(var_68, address(var_62) != 0);
-                                                    var_69 = internal_35(5612, var_65);
-                                                    internal_21(var_61, address(var_62));
-                                                    if (var_69 != 0) {
-                                                        var_70 = keccak256(var_60 + 64);
-                                                        var_71 = internal_37(storage[var_70].m1 >> 128, storage[var_70].m1 & var_63, phi_22e6_62);
-                                                    } else {
-                                                        var_72 = keccak256(var_60 + 64);
-                                                        internal_38(storage[var_72].m1 >> 128, storage[var_72].m1 & var_63, phi_2130_63);
-                                                    }
-                                                    var_73 = internal_12(phi_215a_70);
-                                                    var_74 = keccak256(phi_215a_73 + 64);
-                                                    var_75 = internal_13(var_73, storage_3[0].m1 & var_63);
-                                                    storage_3[0].m1 = storage_3[0].m1 | var_75 & var_63;
-                                                    var_76 = internal_12(phi_215a_70);
-                                                    var_77 = keccak256(phi_215a_73 + 64);
-                                                    var_78 = internal_13(var_76, storage[var_77].m1 >> 128);
-                                                    storage[var_77].m1 = var_78 << 128 & 0xffffffffffffffffffffffffffffffff00000000000000000000000000000000 | uint128(storage[var_77].m1);
-                                                    var_79 = internal_12(phi_21e1_66);
-                                                    var_80 = keccak256(phi_215a_73 + 64);
-                                                    var_81 = internal_13(var_79, storage[var_80].m1 & phi_2194_72);
-                                                    storage[var_80].m1 = storage[var_80].m1 | var_81 & phi_2194_72;
-                                                    var_82 = internal_41(0xffffffffffffffffffffffffffffffff, phi_2194_71, phi_2249_68);
-                                                    var_83 = internal_45();
-                                                    internal_3(var_83, var_82);
-                                                    var_84 = keccak256(phi_215a_73 + 64);
-                                                    var_85 = internal_43();
-                                                    internal_3(var_85, storage[var_84] & phi_2194_72 >= storage[var_84].m1 & phi_2194_72);
-                                                    emit Borrow(indexed: phi_2194_71, indexed: phi_2249_70, indexed: phi_2249_69, msg.sender, phi_2262_66, phi_2289_63);
-                                                    internal_48(phi_2262_66, phi_2262_65, mload(phi_2249_68) & phi_2249_67);
-                                                    return mem[128..192]; // return data not recovered
-                                                }
-                                            } else {
-                                                if (1516565790 == msg.sig) {
-                                                    if (msg.value != 0) {
-                                                        revert();
-                                                    } else {
-                                                        if (msg.data.length - 4 < 32) {
-                                                            revert();
-                                                        } else {
-                                                            var_86 = internal_0();
-                                                            var_87 = internal_1(msg.sender == address(storage_0), 585);
-                                                            var_88 = keccak256(0x1000000000000000000000000000000000000003f);
-                                                            var_89 = internal_4(!uint8(storage[var_88]), 585);
-                                                            var_90 = keccak256((var_87 & var_86) + 64);
-                                                            storage[var_90] = storage[var_90] | 1;
-                                                            emit EnableIrm(indexed: var_89);
-                                                            return mem[var_87 & var_86..(var_87 & var_86) + (var_87 & var_86)]; // return data not recovered
-                                                        }
-                                                    }
-                                                } else {
-                                                    if (1546381897 == msg.sig) {
-                                                        if (msg.value != 0) {
-                                                            revert();
-                                                        } else {
-                                                            (var_91, var_92, var_93, var_94, var_95) = internal_34(msg.data.length);
-                                                            var_96 = keccak256(var_91 + 160);
-                                                            var_97 = internal_18(uint128(storage_3[var_96].m2) != 0, 585);
-                                                            var_98 = internal_19();
-                                                            internal_3(var_98, !var_97 ^ !var_94);
-                                                            var_99 = internal_20(5592);
-                                                            var_100 = internal_35(5612, var_93);
-                                                            internal_21(var_94, var_96);
-                                                            if (var_100 != 0) {
-                                                                var_101 = keccak256(var_93 + phi_1de3_63);
-                                                                var_102 = internal_37(storage[var_101] >> 128, uint128(storage[var_101]), var_99);
-                                                            } else {
-                                                                var_103 = keccak256(var_93 + phi_1de3_63);
-                                                                internal_38(storage[var_103] >> 128, uint128(storage[var_103]), var_91);
-                                                            }
-                                                            var_104 = keccak256(var_93 + phi_1e39_75);
-                                                            var_105 = keccak256(phi_1e39_75);
-                                                            var_106 = internal_7(phi_1e39_65, storage[var_105]);
-                                                            storage[var_105] = var_106;
-                                                            var_107 = internal_12(phi_1e39_65);
-                                                            var_108 = keccak256(var_93 + phi_1e39_75);
-                                                            var_109 = internal_24(var_108, 2278, var_107, storage[var_108] >> 128);
-                                                            var_110 = internal_12(phi_1e6c_68);
-                                                            var_111 = keccak256(var_109 + var_93);
-                                                            var_112 = internal_24(var_110, uint128(storage[var_111]));
-                                                            storage[var_111] = storage[var_111] | uint128(var_112);
-                                                            var_113 = keccak256(var_109 + var_93);
-                                                            var_114 = internal_43(phi_1e39_75, uint128(storage[var_113]) >= uint128(storage[var_113].m1), 585);
-                                                            emit Withdraw(indexed: var_114, indexed: var_94, indexed: phi_1eda_72, msg.sender, phi_1eda_68, phi_1eda_66);
-                                                            label_0x394a:
-                                                            var_115 = internal_26(extcodesize(address(mload(phi_1eda_71) & phi_1eda_70)) != 0, 585);
-                                                            internal_47(128, phi_1eda_68, 128, 228);
-                                                            internal_10(0, 0, address(mload(phi_1eda_71) & phi_1eda_70), 160 - phi_1eda_69, 0);
-                                                            goto phi_3a9d_59; // unresolved dynamic jump
-                                                        }
-                                                    } else {
-                                                        if (1549853594 == msg.sig) {
-                                                            if (msg.value != 0) {
-                                                                revert();
-                                                            } else {
-                                                                if (msg.data.length - 4 < 32) {
-                                                                    revert();
-                                                                } else {
-                                                                    return (uint128(storage_3[arg_0.0]), storage_3[arg_0.0] >> 128, uint128(storage_3[arg_0.0].m1), storage_3[arg_0.0].m1 >> 128, uint128(storage_3[arg_0.0].m2), storage_3[arg_0.0].m2 >> 128);
-                                                                }
-                                                            }
-                                                        } else {
-                                                            if (1709485470 == msg.sig) {
-                                                                if (msg.value != 0) {
-                                                                    revert();
-                                                                } else {
-                                                                    if (msg.data.length - 4 < 64) {
-                                                                        revert();
-                                                                    } else {
-                                                                        var_116 = internal_0();
-                                                                        var_117 = internal_36();
-                                                                        return uint8(storage_6[address(var_116)][address(var_117)]) != 0;
-                                                                    }
-                                                                }
-                                                            } else {
-                                                                if (1890489042 == msg.sig) {
-                                                                    if (msg.value != 0) {
-                                                                        revert();
-                                                                    } else {
-                                                                        if (msg.data.length - 4 < 32) {
-                                                                            revert();
-                                                                        } else {
-                                                                            var_118 = internal_0();
-                                                                            return storage_7[address(var_118)];
-                                                                        }
-                                                                    }
-                                                                } else {
-                                                                    if (2005190277 == msg.sig) {
-                                                                        if (msg.value != 0) {
-                                                                            revert();
-                                                                        } else {
-                                                                            if (arg_0.0 > 18446744073709551615) {
-                                                                                revert();
-                                                                            } else {
-                                                                                if (arg_0.0 + 35 >= msg.data.length) {
-                                                                                    revert();
-                                                                                } else {
-                                                                                    if (calldataload(4 + arg_0.0) > 18446744073709551615) {
-                                                                                        revert();
-                                                                                    } else {
-                                                                                        var_119 = internal_39(calldataload(4 + arg_0.0));
-                                                                                        internal_10(var_119, 128);
-                                                                                        var_120 = internal_39(calldataload(4 + arg_0.0));
-                                                                                        while (phi_1b2b_70 < calldataload(4 + arg_0.0)) {
-                                                                                            var_121 = internal_40(phi_1b75_70);
-                                                                                            require(phi_1b83_70 < calldataload(4 + arg_0.0), Panic(50));
-                                                                                        }
-                                                                                        while (phi_1b4f_68 < mload(128)) {
-                                                                                        }
-                                                                                        return mem[mload(64)..mload(64) + phi_1b57_64 - mload(64)]; // return data not recovered
-                                                                                    }
-                                                                                }
-                                                                            }
-                                                                        }
-                                                                    } else {
-                                                                        if (2154373519 == msg.sig) {
-                                                                            if (msg.value != 0) {
-                                                                                revert();
-                                                                            } else {
-                                                                                if (0xfffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffc + msg.data.length < 256) {
-                                                                                    revert();
-                                                                                } else {
-                                                                                    if (160 > 0xfffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffc + msg.data.length) {
-                                                                                        revert();
-                                                                                    } else {
-                                                                                        internal_6(128);
-                                                                                        var_122 = internal_0();
-                                                                                        var_123 = internal_36();
-                                                                                        require(!(arg_0.2 - (arg_0.2 != 0)));
-                                                                                        internal_2(128);
-                                                                                        internal_3(128, block.timestamp <= arg_0.4);
-                                                                                        var_124 = keccak256(phi_1743_60 + 64);
-                                                                                        var_125 = internal_40(storage[var_124]);
-                                                                                        storage[var_124] = var_125;
-                                                                                        internal_2(128);
-                                                                                        internal_3(128, arg_0.3 == storage[var_124]);
-                                                                                        var_126 = keccak256(128 + phi_17aa_63 + 192);
-                                                                                        if ((480 > 18446744073709551615) | (480 < 352) != 0) {
-                                                                                            revert(Panic(65));
-                                                                                        } else {
-                                                                                            var_127 = keccak256(450);
-                                                                                            if (arg_1 - uint8(arg_1) != 0) {
-                                                                                                revert();
-                                                                                            } else {
-                                                                                                var_128 = 1.staticcall(480, 128);
-                                                                                                require(var_128 != 0);
-                                                                                                if (address(mload(phi_18e4_60)) != 0) {
-                                                                                                }
-                                                                                                internal_2(480);
-                                                                                                internal_3(480, phi_1943_70);
-                                                                                                emit IncrementNonce(indexed: msg.sender, indexed: address(192));
-                                                                                                var_129 = keccak256(phi_1951_60 + 64);
-                                                                                                storage_7[address(mload(phi_17b9_62))] = uint8(mload(phi_1951_61) != 0) | storage_7[address(mload(phi_17b9_62))];
-                                                                                                emit SetAuthorization(indexed: msg.sender, indexed: address(192), indexed: address(mload(phi_17b9_62)));
-                                                                                                return mem[phi_1951_60..phi_1951_60 + phi_1951_60]; // return data not recovered
-                                                                                            }
-                                                                                        }
-                                                                                    }
-                                                                                }
-                                                                            }
-                                                                        } else {
-                                                                            if (2267033965 == msg.sig) {
-                                                                                if (msg.value != 0) {
-                                                                                    revert();
-                                                                                } else {
-                                                                                    if (msg.data.length - 4 < 256) {
-                                                                                        revert();
-                                                                                    } else {
-                                                                                        var_130 = internal_5(msg.data.length);
-                                                                                        var_131 = internal_32();
-                                                                                        if (arg_3 - address(arg_3) != 0) {
-                                                                                            revert();
-                                                                                        } else {
-                                                                                            var_132 = keccak256(var_130 + 160);
-                                                                                            var_133 = internal_18(uint128(storage_3[var_132].m2) != 0, 585);
-                                                                                            var_134 = internal_33();
-                                                                                            internal_3(var_134, phi_15c5_63 != 0);
-                                                                                            var_135 = internal_20();
-                                                                                            internal_3(var_135, 0);
-                                                                                            var_136 = internal_35(var_133);
-                                                                                            var_137 = internal_46(var_136, 585);
-                                                                                            internal_21(0);
-                                                                                            var_138 = internal_45(5693, var_131, var_133, var_137, 5630, 585);
-                                                                                            emit WithdrawCollateral(indexed: var_138, indexed: var_132, indexed: 0, msg.sender, phi_163d_63);
-                                                                                            goto label_0x394a;
-                                                                                        }
-                                                                                    }
-                                                                                }
-                                                                            } else {
-                                                                                if (2350078114 == msg.sig) {
-                                                                                    if (msg.value != 0) {
-                                                                                        revert();
-                                                                                    } else {
-                                                                                        if (msg.data.length - 4 < 160) {
-                                                                                            revert();
-                                                                                        } else {
-                                                                                            var_139 = internal_5(msg.data.length);
-                                                                                            var_140 = keccak256(var_139 + 160);
-                                                                                            internal_2(128);
-                                                                                            internal_3(128, uint8(storage_4[address(mload(var_139 + 96))]));
-                                                                                            internal_2(128);
-                                                                                            internal_3(128, uint8(storage_5[mload(var_139 + 128)]));
-                                                                                            internal_2(128);
-                                                                                            internal_3(128, !uint128(storage_3[var_140].m2));
-                                                                                            var_141 = keccak256(phi_1328_60 + 64);
-                                                                                            storage[var_141].m2 = storage[var_141].m2 | uint128(block.timestamp);
-                                                                                            var_142 = keccak256(phi_1328_60 + 64);
-                                                                                            storage[var_142] = storage[var_142] | address(mload(var_139));
-                                                                                            storage[var_142].m1 = storage[var_142].m1 | address(mload(var_139 + 32));
-                                                                                            storage[var_142].m2 = storage[var_142].m2 | address(mload(var_139 + 64));
-                                                                                            storage[var_142].m3 = storage[var_142].m3 | address(mload(var_139 + 96));
-                                                                                            storage[var_142].m4 = mload(var_139 + 128);
-                                                                                            emit CreateMarket(indexed: var_140);
-                                                                                            if (address(mload(var_139 + 96)) != 0) {
-                                                                                                var_143 = keccak256(phi_1328_60 + 64);
-                                                                                                var_144 = internal_8(var_143, var_139, 132);
-                                                                                                var_145 = address(mload(var_139 + 96)).call(128, var_144 - 128);
-                                                                                                require(var_145 != 0);
-                                                                                                if (var_145 != 0) {
-                                                                                                    if (32 > returndatasize()) {
-                                                                                                    }
-                                                                                                    internal_10(phi_14e4_63, 128);
-                                                                                                    if (phi_14e4_63 < 32) {
-                                                                                                        revert();
-                                                                                                    } else {
-                                                                                                        return mem[phi_1328_60..phi_1328_60 + phi_1328_60]; // return data not recovered
-                                                                                                    }
-                                                                                                } else {
-                                                                                                    return mem[phi_1328_60..phi_1328_60 + phi_1328_60]; // return data not recovered
-                                                                                                }
-                                                                                            } else {
-                                                                                                return mem[phi_1328_60..phi_1328_60 + phi_1328_60]; // return data not recovered
-                                                                                            }
-                                                                                        }
-                                                                                    }
-                                                                                } else {
-                                                                                    if (2376452955 == msg.sig) {
-                                                                                        if (msg.value != 0) {
-                                                                                            revert();
-                                                                                        } else {
-                                                                                            if (msg.data.length - 4 < 0) {
-                                                                                                revert();
-                                                                                            } else {
-                                                                                                return address(storage_0);
-                                                                                            }
-                                                                                        }
-                                                                                    } else {
-                                                                                        if (2479169634 == msg.sig) {
-                                                                                            if (msg.value != 0) {
-                                                                                                revert();
-                                                                                            } else {
-                                                                                                if (msg.data.length - 4 < 64) {
-                                                                                                    revert();
-                                                                                                } else {
-                                                                                                    var_146 = internal_36();
-                                                                                                    return (storage_2[arg_0.0][address(var_146)], uint128(storage_2[arg_0.0][address(var_146)].m1), storage_2[arg_0.0][address(var_146)].m1 >> 128);
-                                                                                                }
-                                                                                            }
-                                                                                        } else {
-                                                                                            if (2845486473 == msg.sig) {
-                                                                                                if (msg.value != 0) {
-                                                                                                    revert();
-                                                                                                } else {
-                                                                                                    (var_147, var_148, var_149, var_150, var_151, var_152) = internal_16(msg.data.length);
-                                                                                                    var_153 = keccak256(var_147 + 160);
-                                                                                                    var_154 = internal_18(uint128(storage_3[var_153].m2) != 0, 585);
-                                                                                                    var_155 = internal_19();
-                                                                                                    internal_3(var_155, !var_154 ^ !var_153);
-                                                                                                    var_156 = internal_20(1047);
-                                                                                                    internal_21(var_148, var_152);
-                                                                                                    if (var_156 != 0) {
-                                                                                                        var_157 = keccak256(var_151 + 64);
-                                                                                                        internal_22(storage[var_157] >> 128, storage[var_157] & phi_f6c_64, !var_154);
-                                                                                                    } else {
-                                                                                                        var_158 = keccak256(var_151 + 64);
-                                                                                                        var_159 = internal_14(storage[var_158] >> 128, storage[var_158] & phi_f6c_64, phi_f71_63);
-                                                                                                    }
-                                                                                                    var_160 = keccak256(var_151 + 64);
-                                                                                                    var_161 = internal_11(phi_f90_64, storage_3[var_160]);
-                                                                                                    storage_3[var_160] = var_161;
-                                                                                                    var_162 = internal_12(phi_fb1_64);
-                                                                                                    var_163 = keccak256(var_151 + 64);
-                                                                                                    var_164 = internal_13(var_163, 2278, var_162, storage[var_163] >> 128);
-                                                                                                    var_165 = internal_12(phi_fbf_64);
-                                                                                                    var_166 = keccak256(var_149 + 64);
-                                                                                                    var_167 = internal_13(var_165, storage[var_166] & var_164);
-                                                                                                    storage[var_166] = storage[var_166] | var_167 & var_164;
-                                                                                                    emit Supply(indexed: phi_f6c_64, indexed: msg.sender, indexed: phi_f90_71);
-                                                                                                    if (address(phi_f3e_61) != 0) {
-                                                                                                        if (!extcodesize(msg.sender)) {
-                                                                                                            revert();
-                                                                                                        } else {
-                                                                                                            var_168 = internal_25(address(phi_f3e_61), var_149, phi_101c_64, 132);
-                                                                                                            var_169 = msg.sender.call(128, var_168 - 128);
-                                                                                                            require(var_169 != 0);
-                                                                                                            if (var_169 != 0) {
-                                                                                                                internal_28(128);
-                                                                                                                if (var_149 != 0) {
-                                                                                                                    revert();
-                                                                                                                } else {
-                                                                                                                    var_30 = internal_29(phi_105a_65, address(this), msg.sender, mload(phi_105a_68) & phi_105a_64);
-                                                                                                                    return mem[mload(phi_1070_65)..mload(phi_1070_65) + phi_1070_65]; // return data not recovered
-                                                                                                                }
-                                                                                                            } else {
-                                                                                                                var_30 = internal_29(phi_105a_65, address(this), msg.sender, mload(phi_105a_68) & phi_105a_64);
-                                                                                                                return mem[mload(phi_1070_65)..mload(phi_1070_65) + phi_1070_65]; // return data not recovered
-                                                                                                            }
-                                                                                                        }
-                                                                                                    } else {
-                                                                                                        var_30 = internal_29(phi_105a_65, address(this), msg.sender, mload(phi_105a_68) & phi_105a_64);
-                                                                                                        return mem[mload(phi_1070_65)..mload(phi_1070_65) + phi_1070_65]; // return data not recovered
-                                                                                                    }
-                                                                                                }
-                                                                                            } else {
-                                                                                                if (3028677560 == msg.sig) {
-                                                                                                    if (msg.value != 0) {
-                                                                                                        revert();
-                                                                                                    } else {
-                                                                                                        if (msg.data.length - 4 < 32) {
-                                                                                                            revert();
-                                                                                                        } else {
-                                                                                                            return uint8(storage_5[arg_0.0]) != 0;
-                                                                                                        }
-                                                                                                    }
-                                                                                                } else {
-                                                                                                    if (3639262392 == msg.sig) {
-                                                                                                        if (msg.value != 0) {
-                                                                                                            revert();
-                                                                                                        } else {
-                                                                                                            if (msg.data.length - 4 < 288) {
-                                                                                                                revert();
-                                                                                                            } else {
-                                                                                                                var_170 = internal_5(msg.data.length);
-                                                                                                                if (arg_1 - address(arg_1) != 0) {
-                                                                                                                    revert();
-                                                                                                                } else {
-                                                                                                                    if (arg_4 > 18446744073709551615) {
-                                                                                                                        revert();
-                                                                                                                    } else {
-                                                                                                                        (var_171, var_172) = internal_17(msg.data.length, 4 + arg_4);
-                                                                                                                        var_173 = keccak256(var_170 + 160);
-                                                                                                                        var_174 = internal_18(uint128(storage_3[var_173].m2) != 0, 585);
-                                                                                                                        var_175 = internal_19();
-                                                                                                                        internal_3(var_175, !var_173 ^ !var_174);
-                                                                                                                        internal_21(0, arg_2);
-                                                                                                                        var_176 = address(mload(arg_2 + 64)).staticcall.price();
-                                                                                                                        require(var_176 != 0);
-                                                                                                                        if (var_176 != 0) {
-                                                                                                                            if (32 > returndatasize()) {
-                                                                                                                            }
-                                                                                                                            internal_10(phi_e5e_69, 128);
-                                                                                                                            if (phi_e5e_69 < 32) {
-                                                                                                                                revert();
-                                                                                                                            } else {
-                                                                                                                                label_0x617:
-                                                                                                                                internal_42(phi_617_68, arg_1, 0, phi_617_61);
-                                                                                                                                internal_2(128);
-                                                                                                                                goto label_0x2f41;
-                                                                                                                            }
-                                                                                                                        } else {
-                                                                                                                            goto label_0x617;
-                                                                                                                        }
-                                                                                                                    }
-                                                                                                                }
-                                                                                                            }
-                                                                                                        }
-                                                                                                    } else {
-                                                                                                        if (3760401218 == msg.sig) {
-                                                                                                            if (msg.value != 0) {
-                                                                                                                revert();
-                                                                                                            } else {
-                                                                                                                if (msg.data.length - 4 < 96) {
-                                                                                                                    revert();
-                                                                                                                } else {
-                                                                                                                    var_177 = internal_0();
-                                                                                                                    if (arg_0.2 > 18446744073709551615) {
-                                                                                                                        revert();
-                                                                                                                    } else {
-                                                                                                                        (var_178, var_179) = internal_17(msg.data.length, 4 + arg_0.2);
-                                                                                                                        var_180 = internal_33();
-                                                                                                                        internal_3(var_180, arg_0.1 != 0);
-                                                                                                                        emit FlashLoan(indexed: msg.sender, indexed: address(var_177), arg_0.1);
-                                                                                                                        internal_48(arg_0.1, msg.sender, address(var_177));
-                                                                                                                        if (!extcodesize(msg.sender)) {
-                                                                                                                            revert();
-                                                                                                                        } else {
-                                                                                                                            var_181 = internal_25(var_179, var_178, arg_0.1, 132);
-                                                                                                                            var_182 = msg.sender.call(128, var_181 - 128);
-                                                                                                                            if (!var_182) {
-                                                                                                                                revert();
-                                                                                                                            } else {
-                                                                                                                                if (var_182 != 0) {
-                                                                                                                                    internal_28(128);
-                                                                                                                                    if (false) {
-                                                                                                                                        revert();
-                                                                                                                                    } else {
-                                                                                                                                        var_183 = internal_29(arg_0.1, address(this), msg.sender, address(var_177));
-                                                                                                                                        return mem[phi_4bb_61..phi_4bb_61 + phi_4bb_61]; // return data not recovered
-                                                                                                                                    }
-                                                                                                                                } else {
-                                                                                                                                    var_183 = internal_29(arg_0.1, address(this), msg.sender, address(var_177));
-                                                                                                                                    return mem[phi_4bb_61..phi_4bb_61 + phi_4bb_61]; // return data not recovered
-                                                                                                                                }
-                                                                                                                            }
-                                                                                                                        }
-                                                                                                                    }
-                                                                                                                }
-                                                                                                            }
-                                                                                                        } else {
-                                                                                                            if (3880491035 == msg.sig) {
-                                                                                                                if (msg.value != 0) {
-                                                                                                                    revert();
-                                                                                                                } else {
-                                                                                                                    if (msg.data.length - 4 < 32) {
-                                                                                                                        revert();
-                                                                                                                    } else {
-                                                                                                                        var_184 = internal_0();
-                                                                                                                        var_185 = internal_1(msg.sender == address(storage_0), 585);
-                                                                                                                        var_186 = internal_4();
-                                                                                                                        internal_3(var_185 & 0xffffffffffffffffffffffff0000000000000000000000000000000000000000, var_185 & 0xffffffffffffffffffffffff0000000000000000000000000000000000000000, var_184, storage_1, 0xffffffffffffffffffffffffffffffffffffffff, var_186, var_185 & 0xffffffffffffffffffffffff0000000000000000000000000000000000000000 != storage_1);
-                                                                                                                        storage_1 = 0 | phi_361_58;
-                                                                                                                        emit SetFeeRecipient(indexed: phi_361_57);
-                                                                                                                        return mem[phi_361_56..phi_361_56 + phi_361_56]; // return data not recovered
-                                                                                                                    }
-                                                                                                                }
-                                                                                                            } else {
-                                                                                                                if (4006518784 == msg.sig) {
-                                                                                                                    if (msg.value != 0) {
-                                                                                                                        revert();
-                                                                                                                    } else {
-                                                                                                                        if (msg.data.length - 4 < 64) {
-                                                                                                                            revert();
-                                                                                                                        } else {
-                                                                                                                            var_187 = internal_0();
-                                                                                                                            if (arg_0.1 - (arg_0.1 != 0) != 0) {
-                                                                                                                                revert();
-                                                                                                                            } else {
-                                                                                                                                var_188 = internal_4();
-                                                                                                                                goto label_0x249;
-                                                                                                                            }
-                                                                                                                        }
-                                                                                                                    }
-                                                                                                                } else {
-                                                                                                                    require(4072170446 == msg.sig);
-                                                                                                                    if (msg.value != 0) {
-                                                                                                                        revert();
-                                                                                                                    } else {
-                                                                                                                        if (msg.data.length - 4 < 32) {
-                                                                                                                            revert();
-                                                                                                                        } else {
-                                                                                                                            var_189 = internal_0();
-                                                                                                                            return uint8(storage_4[address(var_189)]) != 0;
-                                                                                                                        }
-                                                                                                                    }
-                                                                                                                }
-                                                                                                            }
-                                                                                                        }
-                                                                                                    }
-                                                                                                }
-                                                                                            }
-                                                                                        }
-                                                                                    }
-                                                                                }
-                                                                            }
-                                                                        }
-                                                                    }
-                                                                }
-                                                            }
-                                                        }
-                                                    }
-                                                }
-                                            }
-                                        }
-                                    }
-                                }
-                            }
-                        }
-                    }
-                }
-            }
-        }
-    }
-    revert();
-}
-
-// internal function at 0x3ab9
-function internal_29(uint256 param_0, uint256 param_1, uint256 param_2, uint256 param_3) internal {
-    var_0 = internal_26(extcodesize(address(param_3)) != 0, 585);
-    internal_6(mload(64));
-    var_1 = param_2.call{value: param_1}.transferFrom();
-    var_2 = internal_27();
-    internal_2(mload(64));
-    internal_3(mload(64), var_1);
-    if (mload(var_2) != 0) {
-        var_3 = internal_30(var_2 + mload(var_2) + 32, var_2 + 32);
-    }
-    internal_2(mload(64));
-    if (!phi_2f41_3) {
-        require(0 < 0x8c379a000000000000000000000000000000000000000000000000000000000);
-        internal_44(0, mload(64), 0x8c379a000000000000000000000000000000000000000000000000000000000, mload(64), 32, mload(64), 32);
-        return;
-    } else {
-        internal_31();
-        return;
-    }
+// internal function at 0x3823
+function internal_45(uint256 param_0) internal returns (uint256) {
+    return (32 + (unknown << 5));
 }
 

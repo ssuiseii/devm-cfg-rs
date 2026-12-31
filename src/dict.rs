@@ -171,6 +171,26 @@ pub static LOCAL_EVENTS: &[(&str, &str)] = &[
     ("a58af1a0c70dba0c7aa60d1a1a147ebd61000d1690a968828ac718bca927f2c7", "IncrementNonce(address,address,uint256)"),
 ];
 
+/// Well-known EIP-712 type strings. A constant is named from
+/// this list only when its value is exactly the keccak hash of
+/// the string, verified by the test below.
+pub static TYPEHASHES: &[(&str, &str)] = &[
+    ("EIP712_DOMAIN_TYPEHASH", "EIP712Domain(string name,string version,uint256 chainId,address verifyingContract)"),
+    ("PERMIT_TYPEHASH", "Permit(address owner,address spender,uint256 value,uint256 nonce,uint256 deadline)"),
+    ("AUTHORIZATION_TYPEHASH", "Authorization(address authorizer,address authorized,bool isAuthorized,uint256 nonce,uint256 deadline)"),
+    ("TRANSFER_WITH_AUTHORIZATION_TYPEHASH", "TransferWithAuthorization(address from,address to,uint256 value,uint256 validAfter,uint256 validBefore,bytes32 nonce)"),
+    ("RECEIVE_WITH_AUTHORIZATION_TYPEHASH", "ReceiveWithAuthorization(address from,address to,uint256 value,uint256 validAfter,uint256 validBefore,bytes32 nonce)"),
+    ("CANCEL_AUTHORIZATION_TYPEHASH", "CancelAuthorization(address authorizer,bytes32 nonce)"),
+];
+
+pub fn typehash_name(hash_hex: &str) -> Option<(&'static str, &'static str)> {
+    use alloy_primitives::keccak256;
+    let want = hash_hex.strip_prefix("0x").unwrap_or(hash_hex);
+    TYPEHASHES.iter().find(|(_, text)| {
+        format!("{:x}", keccak256(text.as_bytes())) == want
+    }).map(|(name, text)| (*name, *text))
+}
+
 pub fn local_signature(selector: [u8; 4]) -> Option<&'static str> {
     let hex = format!("{:02x}{:02x}{:02x}{:02x}", selector[0], selector[1], selector[2], selector[3]);
     LOCAL_SIGNATURES.iter().find(|(s, _)| *s == hex).map(|(_, sig)| *sig)
@@ -191,6 +211,10 @@ mod tests {
         for (sel, sig) in LOCAL_SIGNATURES {
             let h = keccak256(sig.as_bytes());
             assert_eq!(&format!("{:02x}{:02x}{:02x}{:02x}", h[0], h[1], h[2], h[3]), sel, "{sig}");
+        }
+        for (name, text) in TYPEHASHES {
+            let h = format!("{:x}", keccak256(text.as_bytes()));
+            assert_eq!(typehash_name(&h), Some((*name, *text)));
         }
         for (topic, sig) in LOCAL_EVENTS {
             let h = keccak256(sig.as_bytes());

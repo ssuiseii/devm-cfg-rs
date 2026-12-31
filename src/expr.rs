@@ -120,6 +120,14 @@ pub fn un(op: &'static str, a: E) -> E {
 pub fn func(name: impl Into<String>, args: Vec<E>) -> E {
     let name = name.into();
     if name == "address" && args.len() == 1 {
+        // A small constant is an offset or length misread as an
+        // address, not a proven party. Zero and the ecrecover
+        // precompile keep their literal form.
+        if let Expr::Const(c) = &*args[0] {
+            if *c > U256::from(1) && *c < U256::from(65536) {
+                return var("unknown");
+            }
+        }
         if let Expr::Func(n, _) = &*args[0] {
             if n == "address" {
                 return args[0].clone();
@@ -234,6 +242,15 @@ fn precedence(op: &str) -> u8 {
 }
 
 pub fn render_const(c: &U256) -> String {
+    // Decimal scale constants read as source wrote them:
+    // 1000000000000000000 is 1e18, not a digit string to count.
+    if *c >= U256::from(1_000_000u64) {
+        let digits = format!("{c}");
+        let zeros = digits.len() - digits.trim_end_matches('0').len();
+        if zeros >= 6 && digits.len() - zeros <= 3 {
+            return format!("{}e{}", &digits[..digits.len() - zeros], zeros);
+        }
+    }
     if *c <= U256::from(u64::MAX) {
         return format!("{}", c.as_limbs()[0]);
     }
@@ -254,7 +271,15 @@ pub fn render(e: &E, parent_prec: u8) -> String {
         Expr::Const(c) => render_const(c),
         Expr::Var(name) => name.clone(),
         Expr::SLoad(s) | Expr::TLoad(s) => s.clone(),
-        Expr::MLoad(off) => format!("mload({})", render(off, 0)),
+        Expr::MLoad(off) => {
+            // The word at 0x40 is the free-memory pointer; naming
+            // it is the allocator idiom every compiler emits.
+            if matches!(&**off, Expr::Const(c) if *c == U256::from(64)) {
+                "free_mem".to_string()
+            } else {
+                format!("mload({})", render(off, 0))
+            }
+        }
         Expr::Calldata(off) => format!("calldataload({})", render(off, 0)),
         Expr::Un(op, a) => {
             let inner = render(a, 11);
@@ -262,6 +287,16 @@ pub fn render(e: &E, parent_prec: u8) -> String {
                 format!("!{inner}")
             } else {
                 format!("{op}{inner}")
+            }
+        }
+        Expr::Func(name, args) if name == "__mapslot" && args.len() == 2 => {
+            // A proven mapping slot renders as the mapping access
+            // it is, wherever the slot value flows.
+            match &*args[1] {
+                Expr::Const(c) => {
+                    format!("storage_{}[{}]", render_const(c), render(&args[0], 0))
+                }
+                _ => format!("{}[{}]", render(&args[1], 0), render(&args[0], 0)),
             }
         }
         Expr::Func(name, args) => {
