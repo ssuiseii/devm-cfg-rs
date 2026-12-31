@@ -1,6 +1,10 @@
 //! Surface recovery over rendered pseudocode: names and shapes
-//! that are provable from the output itself. Storage fields take
-//! their name from a public getter that returns exactly that
+//! that are provable from the output itself. Storage identity,
+//! hash reuse and honesty marks are settled earlier over the
+//! typed statements; what remains here needs the whole
+//! contract text, such as getter-derived names across
+//! functions, declaration layout, and structured guard shape.
+//! Storage fields take their name from a public getter that returns exactly that
 //! slot, packed struct fields are reconstructed from slot and
 //! offset access patterns, constants are named only when they
 //! hash-match a known type string, and compiler plumbing guards
@@ -332,6 +336,10 @@ struct Access {
     brackets: String,
     word: Option<usize>,
     offset: Option<usize>,
+    /// Offset written as a bare packed suffix after the
+    /// brackets, with no struct member named. That proves a
+    /// packed value, not a struct layout by itself.
+    bare_offset: bool,
 }
 
 /// Parse one storage access starting at `pos` (the `storage_`
@@ -374,6 +382,7 @@ fn parse_access(line: &str, pos: usize) -> Option<Access> {
     let brackets = tail[brackets_start..i].to_string();
     let mut word = None;
     let mut offset = None;
+    let mut bare_offset = false;
     if tail[i..].starts_with(".m") {
         let mut j = i + 2;
         let start = j;
@@ -396,6 +405,18 @@ fn parse_access(line: &str, pos: usize) -> Option<Access> {
             }
         }
     }
+    if offset.is_none() && i < tail.len() && tail.as_bytes()[i] == b'_' {
+        let mut k = i + 1;
+        let ostart = k;
+        while k < tail.len() && tail.as_bytes()[k].is_ascii_digit() {
+            k += 1;
+        }
+        if k > ostart {
+            offset = tail[ostart..k].parse().ok();
+            bare_offset = offset.is_some();
+            i = k;
+        }
+    }
     Some(Access {
         start: pos,
         end: pos + i,
@@ -403,6 +424,7 @@ fn parse_access(line: &str, pos: usize) -> Option<Access> {
         brackets,
         word,
         offset,
+        bare_offset,
     })
 }
 
@@ -493,7 +515,7 @@ fn infer_layouts(lines: &[String]) -> BTreeMap<String, Layout> {
                 || before.ends_with("uint128((")
                 || after.contains("<< 128")
                 || line.contains("| uint128(")
-                || access.offset.is_some()
+                || (access.offset.is_some() && !access.bare_offset)
             {
                 layout.packed_words.insert(word);
             }
@@ -939,112 +961,6 @@ fn recover_logs(lines: Vec<String>) -> Vec<String> {
         })
         .collect()
 }
-
-
-/// A variable assigned a proven mapping-slot hash names that
-/// mapping entry everywhere it is used as a slot: storage[var]
-/// becomes storage_N[key]. Assignments are tracked per function
-/// scope in program order; a reassignment to anything else
-/// drops the binding.
-fn canonicalize_storage_access(lines: Vec<String>) -> Vec<String> {
-    let mut lines = lines;
-    for (header, start, end) in function_scopes(&lines.clone()) {
-        let _ = header;
-        let mut bindings: BTreeMap<String, String> = BTreeMap::new();
-        for i in start..end {
-            let line = lines[i].clone();
-            let trimmed = line.trim().trim_end_matches(';');
-            if let Some((lhs, rhs)) = trimmed.split_once(" = ") {
-                let lhs = lhs.trim();
-                if lhs.starts_with("var_") {
-                    match parse_map_hash(rhs.trim()) {
-                        Some(access) => {
-                            bindings.insert(lhs.to_string(), access);
-                        }
-                        None => {
-                            bindings.remove(lhs);
-                        }
-                    }
-                }
-            }
-            let mut out = line;
-            for (var, access) in &bindings {
-                out = out.replace(&format!("storage[{var}]"), access);
-            }
-            lines[i] = out;
-        }
-    }
-    lines
-}
-
-/// keccak256(abi.encode(key, SLOT)) with a small constant slot is
-/// the mapping entry storage_SLOT[key].
-fn parse_map_hash(rhs: &str) -> Option<String> {
-    let inner = rhs
-        .strip_prefix("keccak256(abi.encode(")?
-        .strip_suffix("))")?;
-    let (key, slot) = inner.rsplit_once(", ")?;
-    let slot: u64 = slot.trim().parse().ok()?;
-    if slot > 1024 {
-        return None;
-    }
-    Some(format!("storage_{slot}[{}]", key.trim()))
-}
-
-/// Honesty marks that survive every recovery pass: elided call
-/// arguments say so, and the allocator pointer inside a guard
-/// is an unproven value, not a condition.
-fn honesty_marks(lines: Vec<String>) -> Vec<String> {
-    lines
-        .into_iter()
-        .map(|line| {
-            let mut out = line;
-            if out.contains("...)") && !out.contains("not recovered") {
-                out.push_str(" // args not recovered");
-            }
-            if out.contains("storage[") && !out.contains("slot not recovered") {
-                out.push_str(" // slot not recovered");
-            }
-            let trimmed = out.trim_start().to_string();
-            if trimmed.starts_with("require(") && out.contains("free_mem") {
-                out = out.replace("free_mem", "unknown");
-            }
-            out
-        })
-        .collect()
-}
-
-
-/// The same unrecovered hash slice computed repeatedly in one
-/// function is one value: later assignments reuse the first
-/// variable instead of minting unrelated ones.
-fn cse_hash_slices(lines: Vec<String>) -> Vec<String> {
-    let mut lines = lines;
-    for (_, start, end) in function_scopes(&lines.clone()) {
-        let mut seen: BTreeMap<String, String> = BTreeMap::new();
-        for i in start..end {
-            let line = lines[i].clone();
-            let trimmed = line.trim().trim_end_matches(';');
-            if let Some((lhs, rhs)) = trimmed.split_once(" = ") {
-                let lhs = lhs.trim();
-                let rhs = rhs.trim();
-                if lhs.starts_with("var_") && rhs.starts_with("keccak256(mem[") {
-                    match seen.get(rhs) {
-                        Some(first) => {
-                            let indent = &line[..line.len() - line.trim_start().len()];
-                            lines[i] = format!("{indent}{lhs} = {first};");
-                        }
-                        None => {
-                            seen.insert(rhs.to_string(), lhs.to_string());
-                        }
-                    }
-                }
-            }
-        }
-    }
-    lines
-}
-
 pub fn recover_surface(text: &str) -> String {
     let mut lines: Vec<String> = text.lines().map(|l| l.to_string()).collect();
     // Getter-derived storage names.
@@ -1078,10 +994,7 @@ pub fn recover_surface(text: &str) -> String {
             lines.splice(pos..pos, block);
         }
     }
-    lines = cse_hash_slices(lines);
-    lines = canonicalize_storage_access(lines);
     lines = unwrap_entry_guards(lines);
-    lines = honesty_marks(lines);
     lines = drop_dead_alloc(lines);
     lines = cleanup_goto_label(lines);
     lines = rename_assigned_phi(lines);

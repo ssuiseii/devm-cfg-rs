@@ -15,7 +15,11 @@ pub mod expr;
 pub mod surface;
 
 use alloy_primitives::U256;
-use expr::{as_const, bin, func, is_const, konst, negate, render, render_cond, un, var, E, Expr};
+use expr::{
+    as_const, bin, expr_of_path, func, is_const, keccak_preimage, keccak_slice, konst, negate,
+    path_key, render, render_cond, slot_path_of_bound, subst_path, subst_var, un,
+    unknown, var, E, Expr, StoragePath,
+};
 use std::collections::{BTreeMap, BTreeSet, HashMap, HashSet, VecDeque};
 use std::rc::Rc;
 
@@ -207,8 +211,8 @@ pub fn frontend(code: &[u8]) -> Frontend {
 pub enum Stmt {
     Assign(String, E),
     Expr(E),
-    SStore(String, E),
-    TStore(String, E),
+    SStore(StoragePath, E),
+    TStore(StoragePath, E),
     Log {
         topics: Vec<E>,
         data: Vec<E>,
@@ -252,6 +256,15 @@ struct State {
     mem: HashMap<String, E>,
     /// Number of input slots consumed below the entry stack.
     inputs: usize,
+    /// Variables proven to carry a storage path, from the
+    /// assignment that computed the slot. Merged by intersection
+    /// so a path only flows where every predecessor proved it.
+    slot_bindings: HashMap<String, StoragePath>,
+    /// Hash expressions already assigned to a variable on this
+    /// path, keyed by structural identity. Merged by
+    /// intersection for the same reason: reuse is only sound
+    /// where the defining assignment dominates the reuse.
+    keccak_vars: HashMap<String, String>,
 }
 
 impl State {
@@ -875,7 +888,7 @@ impl Decompiler {
                         Some(o) if o == U256::ZERO => {
                             stack.push(Rc::new(Expr::Const(sel << 224)));
                         }
-                        _ => stack.push(var("unknown")),
+                        _ => stack.push(unknown()),
                     }
                 }
                 0x36 => stack.push(var("msg.data.length")),
@@ -887,7 +900,7 @@ impl Decompiler {
                         Some(o) if o == U256::from(64) => {
                             stack.push(var("free_mem"));
                         }
-                        _ => stack.push(var("unknown")),
+                        _ => stack.push(unknown()),
                     }
                 }
                 0x52 | 0x53 => {
@@ -959,7 +972,7 @@ impl Decompiler {
                             };
                             stack.push(Rc::new(Expr::Const(v)));
                         }
-                        None => stack.push(var("unknown")),
+                        None => stack.push(unknown()),
                     }
                 }
                 0x56 => {
@@ -1280,6 +1293,19 @@ impl Decompiler {
             }
         }
         materialize_phi_assignments(&mut outs, &states, &edge_states);
+        canonicalize_region_paths(&mut outs);
+        // Accesses resolved only at this stage still declare
+        // their root slot.
+        let mut resolved_roots: Vec<StoragePath> = Vec::new();
+        for out in outs.values() {
+            for stmt in &out.stmts {
+                collect_stmt_paths(stmt, &mut resolved_roots);
+            }
+        }
+        for path in &resolved_roots {
+            self.register_path(path);
+        }
+        eliminate_temporaries(&mut outs);
         let inputs = states.values().map(|s| s.inputs).max().unwrap_or(0);
         Region {
             blocks: outs,
@@ -1325,51 +1351,14 @@ fn phi_tokens(text: &str) -> Vec<String> {
 /// whose stack has no such slot assigns an explicit unknown marker
 /// instead of inventing a value.
 
-fn subst_var(e: &E, name: &str, replacement: &E) -> E {
-    match &**e {
-        Expr::Var(n) if n == name => replacement.clone(),
-        // A variable node can also carry rendered template text
-        // from an inlined helper; substitute the phi name as a
-        // whole word inside it.
-        Expr::Var(n) if n.contains(name) => {
-            let rendered = render(replacement, 0);
-            let mut out = String::with_capacity(n.len());
-            let mut rest = n.as_str();
-            while let Some(pos) = rest.find(name) {
-                let before_ok = pos == 0
-                    || !(rest.as_bytes()[pos - 1].is_ascii_alphanumeric()
-                        || rest.as_bytes()[pos - 1] == b'_');
-                let after = pos + name.len();
-                let after_ok = after >= rest.len()
-                    || !(rest.as_bytes()[after].is_ascii_alphanumeric()
-                        || rest.as_bytes()[after] == b'_');
-                out.push_str(&rest[..pos]);
-                if before_ok && after_ok {
-                    out.push_str(&format!("({rendered})"));
-                } else {
-                    out.push_str(name);
-                }
-                rest = &rest[after..];
-            }
-            out.push_str(rest);
-            var(out)
-        }
-        Expr::Bin(op, a, b) => bin(op, subst_var(a, name, replacement), subst_var(b, name, replacement)),
-        Expr::Un(op, a) => un(op, subst_var(a, name, replacement)),
-        Expr::Func(n, args) => func(
-            n.clone(),
-            args.iter().map(|a| subst_var(a, name, replacement)).collect(),
-        ),
-        Expr::MLoad(off) => Rc::new(Expr::MLoad(subst_var(off, name, replacement))),
-        Expr::Calldata(off) => Rc::new(Expr::Calldata(subst_var(off, name, replacement))),
-        _ => e.clone(),
-    }
-}
-
 fn subst_stmt(stmt: &mut Stmt, name: &str, replacement: &E) {
     match stmt {
-        Stmt::Assign(_, e) | Stmt::Expr(e) | Stmt::SStore(_, e) | Stmt::TStore(_, e) => {
+        Stmt::Assign(_, e) | Stmt::Expr(e) => {
             *e = subst_var(e, name, replacement)
+        }
+        Stmt::SStore(path, e) | Stmt::TStore(path, e) => {
+            *path = subst_path(path, name, replacement);
+            *e = subst_var(e, name, replacement);
         }
         Stmt::Log { topics, data, data_raw } => {
             for t in topics.iter_mut().chain(data.iter_mut()) {
@@ -1604,10 +1593,693 @@ fn materialize_phi_assignments(
                         out.stmts.push(Stmt::Comment(format!(
                             "{phi} has no stack value on this path"
                         )));
-                        out.stmts.push(Stmt::Assign(phi, var("unknown")));
+                        out.stmts.push(Stmt::Assign(phi, unknown()));
                     }
                 }
             }
+        }
+    }
+}
+
+/// Resolve storage paths through assignments in one region.
+/// A variable assigned a proven slot computation (a mapping
+/// hash, a field offset from one, or another bound variable)
+/// carries that path to every access through it, including
+/// merge variables assigned the same path on every predecessor
+/// edge. A variable assigned different paths on different
+/// edges carries none: accesses through it stay raw and marked
+/// rather than claiming one side's entry.
+fn canonicalize_region_paths(outs: &mut BTreeMap<usize, BlockOut>) {
+    // Assignment sites per plain variable name.
+    let mut assigns: BTreeMap<String, Vec<E>> = BTreeMap::new();
+    for out in outs.values() {
+        for stmt in &out.stmts {
+            if let Stmt::Assign(name, e) = stmt {
+                if is_plain_var(name) {
+                    assigns.entry(name.clone()).or_default().push(e.clone());
+                }
+            }
+        }
+    }
+    let mut bindings: HashMap<String, StoragePath> = HashMap::new();
+    let mut conflicted: BTreeSet<String> = BTreeSet::new();
+    // Iterate so alias chains resolve regardless of block order.
+    for _ in 0..8 {
+        let mut changed = false;
+        for (name, values) in &assigns {
+            if conflicted.contains(name) {
+                continue;
+            }
+            let mut found: Option<StoragePath> = None;
+            let mut conflict = false;
+            for value in values {
+                let path = slot_path_of_bound(value, &bindings);
+                if matches!(
+                    path,
+                    StoragePath::Mapping { .. } | StoragePath::Field { .. }
+                ) {
+                    match &found {
+                        None => found = Some(path),
+                        Some(prev) if path_key(prev) != path_key(&path) => {
+                            conflict = true;
+                        }
+                        _ => {}
+                    }
+                } else if !values.iter().all(|v| {
+                    matches!(
+                        slot_path_of_bound(v, &bindings),
+                        StoragePath::Mapping { .. } | StoragePath::Field { .. }
+                    )
+                }) {
+                    // One assignment is not a proven slot value,
+                    // so the variable is not always this path.
+                    // It may still resolve in a later round when
+                    // an alias target binds; only a proven
+                    // different path is a hard conflict.
+                    if found.is_some() {
+                        conflict = true;
+                    }
+                }
+            }
+            if conflict {
+                conflicted.insert(name.clone());
+                if bindings.remove(name).is_some() {
+                    changed = true;
+                }
+            } else if let Some(path) = found {
+                // Every assignment must be the same proven path.
+                let all_same = values.iter().all(|v| {
+                    let p = slot_path_of_bound(v, &bindings);
+                    matches!(
+                        p,
+                        StoragePath::Mapping { .. } | StoragePath::Field { .. }
+                    ) && path_key(&p) == path_key(&path)
+                });
+                if all_same
+                    && bindings
+                        .get(name)
+                        .map(|old| path_key(old) != path_key(&path))
+                        .unwrap_or(true)
+                {
+                    bindings.insert(name.clone(), path);
+                    changed = true;
+                }
+            }
+        }
+        if !changed {
+            break;
+        }
+    }
+    if bindings.is_empty() {
+        return;
+    }
+    for out in outs.values_mut() {
+        for stmt in &mut out.stmts {
+            resolve_stmt_paths(stmt, &bindings);
+        }
+        if let Some(term) = &mut out.term {
+            match term {
+                Term::Jumpi { cond, .. } => *cond = resolve_expr_paths(cond, &bindings),
+                Term::ReturnJump(values) => {
+                    for v in values.iter_mut() {
+                        *v = resolve_expr_paths(v, &bindings);
+                    }
+                }
+                Term::Goto(dest) => *dest = resolve_expr_paths(dest, &bindings),
+                _ => {}
+            }
+        }
+    }
+}
+
+fn is_plain_var(name: &str) -> bool {
+    !name.is_empty()
+        && name
+            .chars()
+            .all(|c| c.is_ascii_alphanumeric() || c == '_')
+        && !name.chars().next().unwrap().is_ascii_digit()
+}
+
+/// Rewrite one path through the bindings: a raw variable with a
+/// proven path becomes that path, and field or packed layers
+/// resolve their parent the same way.
+fn resolve_path(path: &StoragePath, bindings: &HashMap<String, StoragePath>) -> StoragePath {
+    match path {
+        StoragePath::Slot(c) => StoragePath::Slot(*c),
+        StoragePath::Mapping { parent, key } => StoragePath::Mapping {
+            parent: Box::new(resolve_path(parent, bindings)),
+            key: resolve_expr_paths(key, bindings),
+        },
+        StoragePath::Field { parent, offset } => match resolve_path(parent, bindings) {
+            StoragePath::Field {
+                parent,
+                offset: inner,
+            } if inner + offset < 64 => StoragePath::Field {
+                parent,
+                offset: inner + offset,
+            },
+            parent => StoragePath::Field {
+                parent: Box::new(parent),
+                offset: *offset,
+            },
+        },
+        StoragePath::PackedField {
+            parent,
+            bit_offset,
+            bit_width,
+        } => StoragePath::PackedField {
+            parent: Box::new(resolve_path(parent, bindings)),
+            bit_offset: *bit_offset,
+            bit_width: *bit_width,
+        },
+        StoragePath::Raw(e) => {
+            let resolved = slot_path_of_bound(e, bindings);
+            if resolved.contains_raw() {
+                StoragePath::Raw(resolve_expr_paths(e, bindings))
+            } else {
+                resolved
+            }
+        }
+    }
+}
+
+fn resolve_expr_paths(e: &E, bindings: &HashMap<String, StoragePath>) -> E {
+    match &**e {
+        Expr::Bin(op, a, b) => bin(
+            op,
+            resolve_expr_paths(a, bindings),
+            resolve_expr_paths(b, bindings),
+        ),
+        Expr::Un(op, a) => un(op, resolve_expr_paths(a, bindings)),
+        Expr::Func(name, args) => func(
+            name.clone(),
+            args.iter()
+                .map(|a| resolve_expr_paths(a, bindings))
+                .collect(),
+        ),
+        Expr::SLoadPath(path) => {
+            Rc::new(Expr::SLoadPath(resolve_path(path, bindings)))
+        }
+        Expr::TLoadPath(path) => {
+            Rc::new(Expr::TLoadPath(resolve_path(path, bindings)))
+        }
+        Expr::Keccak { preimage, slice } => Rc::new(Expr::Keccak {
+            preimage: preimage.as_ref().map(|words| {
+                words
+                    .iter()
+                    .map(|w| resolve_expr_paths(w, bindings))
+                    .collect()
+            }),
+            slice: slice.as_ref().map(|(off, len)| {
+                (
+                    resolve_expr_paths(off, bindings),
+                    resolve_expr_paths(len, bindings),
+                )
+            }),
+        }),
+        Expr::MLoad(off) => Rc::new(Expr::MLoad(resolve_expr_paths(off, bindings))),
+        Expr::Calldata(off) => {
+            Rc::new(Expr::Calldata(resolve_expr_paths(off, bindings)))
+        }
+        _ => e.clone(),
+    }
+}
+
+fn resolve_stmt_paths(stmt: &mut Stmt, bindings: &HashMap<String, StoragePath>) {
+    match stmt {
+        Stmt::Assign(_, e) | Stmt::Expr(e) => *e = resolve_expr_paths(e, bindings),
+        Stmt::SStore(path, e) | Stmt::TStore(path, e) => {
+            *path = resolve_path(path, bindings);
+            *e = resolve_expr_paths(e, bindings);
+        }
+        Stmt::Log {
+            topics,
+            data,
+            data_raw,
+        } => {
+            for t in topics.iter_mut().chain(data.iter_mut()) {
+                *t = resolve_expr_paths(t, bindings);
+            }
+            if let Some(raw) = data_raw {
+                *raw = resolve_expr_paths(raw, bindings);
+            }
+        }
+        Stmt::Return(words) => {
+            for w in words.iter_mut() {
+                *w = resolve_expr_paths(w, bindings);
+            }
+        }
+        Stmt::ReturnRaw(a, b) => {
+            *a = resolve_expr_paths(a, bindings);
+            *b = resolve_expr_paths(b, bindings);
+        }
+        Stmt::SelfDestruct(a) => *a = resolve_expr_paths(a, bindings),
+        _ => {}
+    }
+}
+
+fn collect_stmt_paths(stmt: &Stmt, out: &mut Vec<StoragePath>) {
+    fn walk(e: &E, out: &mut Vec<StoragePath>) {
+        match &**e {
+            Expr::Bin(_, a, b) => {
+                walk(a, out);
+                walk(b, out);
+            }
+            Expr::Un(_, a) => walk(a, out),
+            Expr::Func(_, args) => {
+                for a in args {
+                    walk(a, out);
+                }
+            }
+            Expr::SLoadPath(path) | Expr::TLoadPath(path) => out.push(path.clone()),
+            Expr::Keccak { preimage, slice } => {
+                if let Some(words) = preimage {
+                    for w in words {
+                        walk(w, out);
+                    }
+                }
+                if let Some((off, len)) = slice {
+                    walk(off, out);
+                    walk(len, out);
+                }
+            }
+            Expr::MLoad(off) | Expr::Calldata(off) => walk(off, out),
+            _ => {}
+        }
+    }
+    match stmt {
+        Stmt::Assign(_, e) | Stmt::Expr(e) => walk(e, out),
+        Stmt::SStore(path, e) | Stmt::TStore(path, e) => {
+            out.push(path.clone());
+            walk(e, out);
+        }
+        Stmt::Log {
+            topics,
+            data,
+            data_raw,
+        } => {
+            for t in topics.iter().chain(data.iter()) {
+                walk(t, out);
+            }
+            if let Some(raw) = data_raw {
+                walk(raw, out);
+            }
+        }
+        Stmt::Return(words) => {
+            for w in words {
+                walk(w, out);
+            }
+        }
+        Stmt::ReturnRaw(a, b) => {
+            walk(a, out);
+            walk(b, out);
+        }
+        Stmt::SelfDestruct(a) => walk(a, out),
+        _ => {}
+    }
+}
+
+/// Whether evaluating the expression can change anything or
+/// observe state that an intervening effect could change.
+/// Hashes, arithmetic, casts and encoding of pure words are
+/// stateless; storage and memory reads are pure only when
+/// nothing between definition and use can write.
+fn expr_purity(e: &E) -> Option<bool> {
+    // Some(true): stateless. Some(false): read-only. None: effect.
+    match &**e {
+        Expr::Const(_) | Expr::Unknown => Some(true),
+        Expr::Var(name) => {
+            if is_plain_var(name) {
+                Some(true)
+            } else if [
+                ".call",
+                ".staticcall",
+                ".delegatecall",
+                ".callcode",
+                "internal_",
+                "create(",
+                "create2(",
+                "emit ",
+                "log(",
+                "tstore(",
+            ]
+            .iter()
+            .any(|marker| name.contains(marker))
+            {
+                None
+            } else if name.contains("storage") || name.contains("mload") {
+                Some(false)
+            } else {
+                Some(true)
+            }
+        }
+        Expr::Bin(_, a, b) => match (expr_purity(a), expr_purity(b)) {
+            (Some(x), Some(y)) => Some(x && y),
+            _ => None,
+        },
+        Expr::Un(_, a) => expr_purity(a),
+        Expr::Func(name, args) => {
+            let stateless = name == "abi.encode"
+                || name == "address"
+                || cast_width(name).is_some()
+                || matches!(
+                    name.as_str(),
+                    "signextend" | "sdiv" | "smod" | "addmod" | "mulmod" | "byte" | "sar"
+                );
+            if !stateless {
+                return None;
+            }
+            let mut all = true;
+            for a in args {
+                match expr_purity(a) {
+                    Some(x) => all = all && x,
+                    None => return None,
+                }
+            }
+            Some(all)
+        }
+        Expr::SLoadPath(path) | Expr::TLoadPath(path) => {
+            let _ = path;
+            Some(false)
+        }
+        Expr::Keccak { preimage, slice } => {
+            let mut all = true;
+            if let Some(words) = preimage {
+                for w in words {
+                    match expr_purity(w) {
+                        Some(x) => all = all && x,
+                        None => return None,
+                    }
+                }
+            }
+            if let Some((off, len)) = slice {
+                for w in [off, len] {
+                    match expr_purity(w) {
+                        Some(x) => all = all && x,
+                        None => return None,
+                    }
+                }
+            }
+            Some(all)
+        }
+        Expr::MLoad(_) | Expr::Calldata(_) => Some(false),
+    }
+}
+
+fn stmt_has_effect(stmt: &Stmt) -> bool {
+    match stmt {
+        Stmt::Assign(_, e) => expr_purity(e).is_none(),
+        Stmt::Comment(_) => false,
+        _ => true,
+    }
+}
+
+/// Variable names an expression reads, including names inside
+/// rendered template text carried by a variable node.
+fn expr_var_reads(e: &E, out: &mut BTreeMap<String, usize>) {
+    match &**e {
+        Expr::Var(name) => {
+            if is_plain_var(name) {
+                *out.entry(name.clone()).or_insert(0) += 1;
+            } else {
+                for token in var_tokens(name) {
+                    *out.entry(token).or_insert(0) += 1;
+                }
+            }
+        }
+        Expr::Bin(_, a, b) => {
+            expr_var_reads(a, out);
+            expr_var_reads(b, out);
+        }
+        Expr::Un(_, a) => expr_var_reads(a, out),
+        Expr::Func(_, args) => {
+            for a in args {
+                expr_var_reads(a, out);
+            }
+        }
+        Expr::SLoadPath(path) | Expr::TLoadPath(path) => path_var_reads(path, out),
+        Expr::Keccak { preimage, slice } => {
+            if let Some(words) = preimage {
+                for w in words {
+                    expr_var_reads(w, out);
+                }
+            }
+            if let Some((off, len)) = slice {
+                expr_var_reads(off, out);
+                expr_var_reads(len, out);
+            }
+        }
+        Expr::MLoad(off) | Expr::Calldata(off) => expr_var_reads(off, out),
+        _ => {}
+    }
+}
+
+fn path_var_reads(path: &StoragePath, out: &mut BTreeMap<String, usize>) {
+    match path {
+        StoragePath::Slot(_) => {}
+        StoragePath::Mapping { parent, key } => {
+            path_var_reads(parent, out);
+            expr_var_reads(key, out);
+        }
+        StoragePath::Field { parent, .. } | StoragePath::PackedField { parent, .. } => {
+            path_var_reads(parent, out)
+        }
+        StoragePath::Raw(e) => expr_var_reads(e, out),
+    }
+}
+
+/// var_N and phi_ names appearing as whole words in text.
+fn var_tokens(text: &str) -> Vec<String> {
+    let bytes = text.as_bytes();
+    let mut out = Vec::new();
+    let mut i = 0;
+    while i < bytes.len() {
+        let starts = (text[i..].starts_with("var_")
+            && i + 4 < bytes.len()
+            && bytes[i + 4].is_ascii_digit())
+            || text[i..].starts_with("phi_");
+        if starts
+            && (i == 0
+                || !(bytes[i - 1].is_ascii_alphanumeric() || bytes[i - 1] == b'_'))
+        {
+            let mut j = i;
+            while j < bytes.len()
+                && (bytes[j].is_ascii_alphanumeric() || bytes[j] == b'_')
+            {
+                j += 1;
+            }
+            out.push(text[i..j].to_string());
+            i = j;
+        } else {
+            i += 1;
+        }
+    }
+    out
+}
+
+fn stmt_var_reads(stmt: &Stmt, out: &mut BTreeMap<String, usize>) {
+    match stmt {
+        Stmt::Assign(_, e) | Stmt::Expr(e) => expr_var_reads(e, out),
+        Stmt::SStore(path, e) | Stmt::TStore(path, e) => {
+            path_var_reads(path, out);
+            expr_var_reads(e, out);
+        }
+        Stmt::Log {
+            topics,
+            data,
+            data_raw,
+        } => {
+            for t in topics.iter().chain(data.iter()) {
+                expr_var_reads(t, out);
+            }
+            if let Some(raw) = data_raw {
+                expr_var_reads(raw, out);
+            }
+        }
+        Stmt::Return(words) => {
+            for w in words {
+                expr_var_reads(w, out);
+            }
+        }
+        Stmt::ReturnRaw(a, b) => {
+            expr_var_reads(a, out);
+            expr_var_reads(b, out);
+        }
+        Stmt::SelfDestruct(a) => expr_var_reads(a, out),
+        Stmt::Raw(text) | Stmt::Revert(text) => {
+            // A rendered assignment line reads its right side;
+            // counting the left name as a read only ever keeps
+            // a temporary, never drops a live one.
+            for token in var_tokens(text) {
+                *out.entry(token).or_insert(0) += 1;
+            }
+        }
+        Stmt::Stop | Stmt::Comment(_) => {}
+    }
+}
+
+/// Remove compiler temporaries at statement level: a pure
+/// assignment read nowhere is dead, and a pure assignment read
+/// exactly once in its own block is inlined at that read when
+/// nothing between the two can change what the expression
+/// evaluates to. Effectful assignments (calls, creates,
+/// internal calls) are never touched, so the count of effects
+/// in the region is unchanged by construction.
+fn eliminate_temporaries(outs: &mut BTreeMap<usize, BlockOut>) {
+    for _ in 0..1024 {
+        // Reads across the whole region, and names mentioned in
+        // comments, whose assignment explains the comment.
+        let mut reads: BTreeMap<String, usize> = BTreeMap::new();
+        let mut commented: BTreeSet<String> = BTreeSet::new();
+        for out in outs.values() {
+            for stmt in &out.stmts {
+                stmt_var_reads(stmt, &mut reads);
+                if let Stmt::Comment(text) = stmt {
+                    commented.extend(var_tokens(text));
+                }
+            }
+            if let Some(term) = &out.term {
+                match term {
+                    Term::Jumpi { cond, .. } => expr_var_reads(cond, &mut reads),
+                    Term::ReturnJump(values) => {
+                        for v in values {
+                            expr_var_reads(v, &mut reads);
+                        }
+                    }
+                    Term::Goto(dest) => expr_var_reads(dest, &mut reads),
+                    _ => {}
+                }
+            }
+        }
+        // Assignment sites per variable; only single-assignment
+        // temporaries are candidates.
+        let mut sites: BTreeMap<String, Vec<(usize, usize)>> = BTreeMap::new();
+        for (pc, out) in outs.iter() {
+            for (idx, stmt) in out.stmts.iter().enumerate() {
+                if let Stmt::Assign(name, _) = stmt {
+                    if name.starts_with("var_") && is_plain_var(name) {
+                        sites.entry(name.clone()).or_default().push((*pc, idx));
+                    }
+                }
+            }
+        }
+        let mut acted = false;
+        for (name, places) in &sites {
+            if places.len() != 1 || commented.contains(name) {
+                continue;
+            }
+            let (pc, idx) = places[0];
+            let rhs = match &outs[&pc].stmts[idx] {
+                Stmt::Assign(_, e) => e.clone(),
+                _ => continue,
+            };
+            let Some(stateless) = expr_purity(&rhs) else {
+                continue;
+            };
+            let use_count = reads.get(name).copied().unwrap_or(0);
+            if use_count == 0 {
+                outs.get_mut(&pc).unwrap().stmts.remove(idx);
+                acted = true;
+                break;
+            }
+            if use_count != 1 {
+                continue;
+            }
+            // Inlining rendered template text could lose the
+            // parentheses the assignment provided.
+            if matches!(&*rhs, Expr::Var(n) if !is_plain_var(n)) {
+                continue;
+            }
+            if render(&rhs, 0).len() > 160 {
+                continue;
+            }
+            let mut rhs_reads: BTreeMap<String, usize> = BTreeMap::new();
+            expr_var_reads(&rhs, &mut rhs_reads);
+            if rhs_reads.contains_key(name) {
+                continue;
+            }
+            // Find the single read: a later statement in the
+            // same block, or the block terminator.
+            let block = &outs[&pc];
+            let mut use_stmt: Option<usize> = None;
+            let mut use_term = false;
+            for (j, stmt) in block.stmts.iter().enumerate().skip(idx + 1) {
+                let mut here: BTreeMap<String, usize> = BTreeMap::new();
+                stmt_var_reads(stmt, &mut here);
+                if here.contains_key(name) {
+                    // A read inside rendered text cannot take a
+                    // typed substitution.
+                    if matches!(stmt, Stmt::Raw(_) | Stmt::Revert(_)) {
+                        use_stmt = None;
+                        use_term = false;
+                        break;
+                    }
+                    use_stmt = Some(j);
+                    break;
+                }
+            }
+            if use_stmt.is_none() {
+                if let Some(term) = &block.term {
+                    let mut here: BTreeMap<String, usize> = BTreeMap::new();
+                    match term {
+                        Term::Jumpi { cond, .. } => expr_var_reads(cond, &mut here),
+                        Term::ReturnJump(values) => {
+                            for v in values {
+                                expr_var_reads(v, &mut here);
+                            }
+                        }
+                        Term::Goto(dest) => expr_var_reads(dest, &mut here),
+                        _ => {}
+                    }
+                    if here.contains_key(name) {
+                        use_term = true;
+                    }
+                }
+            }
+            let end = match (use_stmt, use_term) {
+                (Some(j), _) => j,
+                (None, true) => block.stmts.len(),
+                _ => continue,
+            };
+            // Nothing between definition and read may reassign
+            // a variable the expression reads, and a read-only
+            // expression additionally needs no intervening
+            // effect that could change the state it reads.
+            let mut blocked = false;
+            for stmt in &block.stmts[idx + 1..end] {
+                if let Stmt::Assign(lhs, _) = stmt {
+                    if rhs_reads.contains_key(lhs) {
+                        blocked = true;
+                    }
+                }
+                if !stateless && stmt_has_effect(stmt) {
+                    blocked = true;
+                }
+            }
+            if blocked {
+                continue;
+            }
+            let block = outs.get_mut(&pc).unwrap();
+            if let Some(j) = use_stmt {
+                subst_stmt(&mut block.stmts[j], name, &rhs);
+            } else if let Some(term) = &mut block.term {
+                match term {
+                    Term::Jumpi { cond, .. } => *cond = subst_var(cond, name, &rhs),
+                    Term::ReturnJump(values) => {
+                        for v in values.iter_mut() {
+                            *v = subst_var(v, name, &rhs);
+                        }
+                    }
+                    Term::Goto(dest) => *dest = subst_var(dest, name, &rhs),
+                    _ => {}
+                }
+            }
+            block.stmts.remove(idx);
+            acted = true;
+            break;
+        }
+        if !acted {
+            break;
         }
     }
 }
@@ -1621,6 +2293,24 @@ fn merge_states(a: &State, b: &State, block_pc: usize) -> (State, bool) {
         let eb = b.stack.get(i);
         let e = match (ea, eb) {
             (Some(x), Some(y)) if expr::key(x) == expr::key(y) => x.clone(),
+            (Some(x), Some(y)) => {
+                // The same proven storage path arriving under
+                // different variable names joins to that path.
+                // Any difference in the path itself stays an
+                // honest merge value, never a guessed entry.
+                let pa = slot_path_of_bound(x, &a.slot_bindings);
+                let pb = slot_path_of_bound(y, &b.slot_bindings);
+                if !pa.contains_raw()
+                    && path_key(&pa) == path_key(&pb)
+                {
+                    match expr_of_path(&pa) {
+                        Some(e) => e,
+                        None => var(format!("phi_{block_pc:x}_{i}")),
+                    }
+                } else {
+                    var(format!("phi_{block_pc:x}_{i}"))
+                }
+            }
             (Some(x), None) => x.clone(),
             (None, Some(y)) => y.clone(),
             _ => var(format!("phi_{block_pc:x}_{i}")),
@@ -1654,6 +2344,39 @@ fn merge_states(a: &State, b: &State, block_pc: usize) -> (State, bool) {
     {
         changed = true;
     }
+    // Path bindings and hash variables merge by intersection:
+    // a binding proven on only one predecessor, or proven
+    // differently on each, does not flow past the merge.
+    let slot_bindings: HashMap<String, StoragePath> = a
+        .slot_bindings
+        .iter()
+        .filter(|(name, path)| {
+            b.slot_bindings
+                .get(*name)
+                .map(|other| path_key(other) == path_key(path))
+                .unwrap_or(false)
+        })
+        .map(|(name, path)| (name.clone(), path.clone()))
+        .collect();
+    if slot_bindings.len() != a.slot_bindings.len()
+        || slot_bindings.iter().any(|(name, path)| {
+            a.slot_bindings
+                .get(name)
+                .map(|old| path_key(old) != path_key(path))
+                .unwrap_or(true)
+        })
+    {
+        changed = true;
+    }
+    let keccak_vars: HashMap<String, String> = a
+        .keccak_vars
+        .iter()
+        .filter(|(k, v)| b.keccak_vars.get(*k) == Some(*v))
+        .map(|(k, v)| (k.clone(), v.clone()))
+        .collect();
+    if keccak_vars != a.keccak_vars {
+        changed = true;
+    }
     let inputs = a.inputs.max(b.inputs);
     if inputs != a.inputs {
         changed = true;
@@ -1663,6 +2386,8 @@ fn merge_states(a: &State, b: &State, block_pc: usize) -> (State, bool) {
             stack,
             mem,
             inputs,
+            slot_bindings,
+            keccak_vars,
         },
         changed,
     )
@@ -1717,10 +2442,36 @@ impl Decompiler {
                     let off = st.pop();
                     let len = st.pop();
                     let e = self.keccak_expr(&st, &off, &len);
-                    if matches!(&*e, Expr::Func(n, _) if n == "__mapslot") {
-                        st.push(e);
+                    // Every hash is a named temporary carrying
+                    // its provenance: a hash proven to be a
+                    // mapping slot binds its variable to that
+                    // storage path, so accesses through the
+                    // variable render as the mapping entry
+                    // wherever the value flows. The identical
+                    // hash computed again on the same path
+                    // reuses the first variable instead of
+                    // minting an unrelated one. Assignments
+                    // whose value only ever fed a resolved
+                    // access are removed later as dead
+                    // temporaries, so the naming costs no lines
+                    // where the path already says it all.
+                    let path = slot_path_of_bound(&e, &st.slot_bindings);
+                    let bound = matches!(
+                        path,
+                        StoragePath::Mapping { .. } | StoragePath::Field { .. }
+                    );
+                    if let Some(v) = st.keccak_vars.get(&expr::key(&e)) {
+                        let v = v.clone();
+                        if bound {
+                            st.slot_bindings.insert(v.clone(), path);
+                        }
+                        st.push(var(v));
                     } else {
                         let v = self.fresh_var();
+                        st.keccak_vars.insert(expr::key(&e), v.clone());
+                        if bound {
+                            st.slot_bindings.insert(v.clone(), path);
+                        }
                         out.stmts.push(Stmt::Assign(v.clone(), e));
                         st.push(var(v));
                     }
@@ -1879,14 +2630,15 @@ impl Decompiler {
                 }
                 0x54 => {
                     let slot = st.pop();
-                    let name = self.slot_name(&slot);
-                    st.push(Rc::new(Expr::SLoad(name)));
+                    let path = slot_path_of_bound(&slot, &st.slot_bindings);
+                    self.register_path(&path);
+                    st.push(Rc::new(Expr::SLoadPath(path)));
                 }
                 0x55 => {
                     let slot = st.pop();
                     let val = st.pop();
-                    let (name, value) = self.store_target(&slot, val);
-                    out.stmts.push(Stmt::SStore(name, value));
+                    let (path, value) = self.store_target(&slot, val, &st.slot_bindings);
+                    out.stmts.push(Stmt::SStore(path, value));
                 }
                 0x56 => {
                     let dest = st.pop();
@@ -1916,14 +2668,15 @@ impl Decompiler {
                 0x5b => {}
                 0x5c => {
                     let slot = st.pop();
-                    let name = self.slot_name(&slot);
-                    st.push(Rc::new(Expr::TLoad(name)));
+                    let path = slot_path_of_bound(&slot, &st.slot_bindings);
+                    self.register_path(&path);
+                    st.push(Rc::new(Expr::TLoadPath(path)));
                 }
                 0x5d => {
                     let slot = st.pop();
                     let val = st.pop();
-                    let (name, value) = self.store_target(&slot, val);
-                    out.stmts.push(Stmt::TStore(name, value));
+                    let (path, value) = self.store_target(&slot, val, &st.slot_bindings);
+                    out.stmts.push(Stmt::TStore(path, value));
                 }
                 0x5e => { let dst = st.pop(); let _b = st.pop(); let _c = st.pop(); invalidate_mem(&mut st, &dst); }
                 0x5f..=0x7f => st.push(Rc::new(Expr::Const(instr.arg.unwrap_or(U256::ZERO)))),
@@ -2022,7 +2775,7 @@ impl Decompiler {
                     Term::Next(*to)
                 }
                 BlockKind::Terminate => Term::End,
-                BlockKind::DynJump(_) => Term::Goto(var("unknown")),
+                BlockKind::DynJump(_) => Term::Goto(unknown()),
                 _ => {
                     // Fallthrough to the next block.
                     let next = block.end;
@@ -2100,7 +2853,7 @@ impl Decompiler {
                     let mut extras: Vec<E> =
                         base.iter().rev().take(needed).cloned().collect();
                     while extras.len() < needed {
-                        extras.push(var("unknown"));
+                        extras.push(unknown());
                     }
                     args.extend(extras);
                 }
@@ -2421,6 +3174,12 @@ impl Decompiler {
         (params, returns)
     }
 
+    /// Capture the hash preimage at hash time, all or nothing:
+    /// when the length is a proven word multiple and every word
+    /// in the slice is known in the memory model, the preimage
+    /// words are the value. When any word is missing the result
+    /// is the marked memory slice, never a partial preimage
+    /// padded with guesses.
     fn keccak_expr(&mut self, st: &State, off: &E, len: &E) -> E {
         // Hashing an abi-decoded tuple pointer hashes the argument
         // words themselves.
@@ -2443,92 +3202,31 @@ impl Decompiler {
                     }
                     if words.len() >= count {
                         words.truncate(count);
-                        return func("keccak256", vec![func("abi.encode", words)]);
+                        return keccak_preimage(words);
                     }
                 }
             }
         }
-        if as_const(off).is_none() {
-            if let Some(l) = as_const(len) {
-                let l = l.as_limbs()[0];
-                if l % 32 == 0 && l > 0 && l <= 320 {
-                    let mut words = Vec::new();
-                    let mut ok = true;
-                    for i in 0..(l / 32) {
-                        match mem_word(st, off, 32 * i) {
-                            Some(w) => words.push(w),
-                            None => {
-                                ok = false;
-                                break;
-                            }
-                        }
-                    }
-                    if ok {
-                        if words.len() == 2 {
-                            if let Some(slot) = as_const(&words[1]) {
-                                return func(
-                                    "__mapslot",
-                                    vec![words[0].clone(), Rc::new(Expr::Const(slot))],
-                                );
-                            }
-                            if matches!(&*words[1], Expr::Func(n, _) if n == "__mapslot") {
-                                return func("__mapslot", words);
-                            }
-                        }
-                        if words.len() == 1 {
-                            return func("keccak256", words);
-                        }
-                        return func("keccak256", vec![func("abi.encode", words)]);
-                    }
-                }
-            }
-        }
-        if let (Some(o), Some(l)) = (as_const(off), as_const(len)) {
-            let (o, l) = (o.as_limbs()[0], l.as_limbs()[0]);
-            if l == 64 {
-                if let (Some(k), Some(s)) = (
-                    st.mem.get(&format!("{}", o)),
-                    st.mem.get(&format!("{}", o + 32)),
-                ) {
-                    if let Some(slot) = as_const(s) {
-                        // Mapping slot marker, resolved at load/store.
-                        return func("__mapslot", vec![k.clone(), Rc::new(Expr::Const(slot))]);
-                    }
-                    if matches!(&**s, Expr::Func(n, _) if n == "__mapslot") {
-                        return func("__mapslot", vec![k.clone(), s.clone()]);
-                    }
-                    return func(
-                        "keccak256",
-                        vec![func("abi.encode", vec![k.clone(), s.clone()])],
-                    );
-                }
-            }
-            if l % 32 == 0 && l <= 320 {
+        if let Some(l) = as_const(len) {
+            let l = l.as_limbs()[0];
+            if l % 32 == 0 && l > 0 && l <= 320 {
                 let mut words = Vec::new();
-                let mut ok = true;
+                let mut complete = true;
                 for i in 0..(l / 32) {
-                    match st.mem.get(&format!("{}", o + 32 * i)) {
-                        Some(w) => words.push(w.clone()),
+                    match mem_word(st, off, 32 * i) {
+                        Some(w) => words.push(w),
                         None => {
-                            ok = false;
+                            complete = false;
                             break;
                         }
                     }
                 }
-                if ok && !words.is_empty() {
-                    if words.len() == 1 {
-                        return func("keccak256", vec![words[0].clone()]);
-                    }
-                    return func("keccak256", vec![func("abi.encode", words)]);
+                if complete {
+                    return keccak_preimage(words);
                 }
             }
         }
-        func("keccak256", vec![var(format!(
-            "mem[{}..{} + {}] /* slice not recovered */",
-            render(off, 0),
-            render(off, 0),
-            render(len, 0)
-        ))])
+        keccak_slice(off.clone(), len.clone())
     }
 
     fn mem_words(&self, st: &State, off: &E, len: &E) -> (Vec<E>, Option<E>) {
@@ -2764,73 +3462,168 @@ impl Decompiler {
         })
     }
 
-    fn slot_name(&mut self, slot: &E) -> String {
-        let name = render_slot(slot, &self.fe.storage);
-        let base = name
-            .split(|c| c == '[' || c == '.')
-            .next()
-            .unwrap_or(&name)
-            .to_string();
-        self.used_storage.insert(base);
-        name
-    }
-
-    fn store_target(&mut self, slot: &E, val: E) -> (String, E) {
-        // Packed write: or(and(sload, keep_mask), shl(shift, field))
-        if let Expr::Bin("|", a, b) = &*val {
-            let field = extract_packed_write(a, b).or_else(|| extract_packed_write(b, a));
-            if let Some((shift, value)) = field {
-                let offset = (shift / 8) as u8;
-                if let Some(c) = as_const(slot) {
-                    let name = storage_name(c, offset, &self.fe.storage);
-                    self.used_storage.insert(name.clone());
-                    return (name, value);
+    /// Record the root of an accessed path so its declaration
+    /// is emitted. A raw path has no proven root and declares
+    /// nothing; inventing a declaration for it would present an
+    /// unrecovered slot as a named field.
+    fn register_path(&mut self, path: &StoragePath) {
+        if let Some(root) = path.root_slot() {
+            self.used_storage
+                .insert(storage_name(root, 0, &self.fe.storage));
+            if let StoragePath::PackedField {
+                parent,
+                bit_offset,
+                ..
+            } = path
+            {
+                if matches!(&**parent, StoragePath::Slot(_)) && *bit_offset != 0 {
+                    self.used_storage.insert(storage_name(
+                        root,
+                        (bit_offset / 8) as u8,
+                        &self.fe.storage,
+                    ));
                 }
             }
         }
-        (self.slot_name(slot), val)
+    }
+
+    fn store_target(
+        &mut self,
+        slot: &E,
+        val: E,
+        bindings: &HashMap<String, StoragePath>,
+    ) -> (StoragePath, E) {
+        let path = slot_path_of_bound(slot, bindings);
+        // A read-modify-write or-pattern over the same proven
+        // path is a packed field assignment, not a whole-word
+        // store of a mask expression.
+        if let Some((packed, value)) = extract_packed_write(&path, &val) {
+            self.register_path(&packed);
+            return (packed, value);
+        }
+        self.register_path(&path);
+        (path, val)
     }
 }
 
-fn extract_packed_write(keep: &E, insert: &E) -> Option<(u64, E)> {
-    // keep = and(sload, mask); insert = shl(shift, value) or value
-    if let Expr::Bin("&", s, _) = &**keep {
-        if matches!(&**s, Expr::SLoad(_)) {
-            if let Expr::Bin("<<", value, shift) = &**insert {
-                if let Some(sh) = as_const(shift) {
-                    return Some((sh.as_limbs()[0], value.clone()));
-                }
-            }
-            return Some((0, insert.clone()));
-        }
+/// Decompose a packed write: one side of the or keeps the rest
+/// of the word (a mask over the load, a narrow cast of the load,
+/// or the load itself), the other side inserts a field value,
+/// optionally shifted and masked. Both sides must name the
+/// store path itself, and the path must be proven; a raw slot
+/// keeps its whole-word form with its honesty mark.
+fn extract_packed_write(path: &StoragePath, val: &E) -> Option<(StoragePath, E)> {
+    if path.contains_raw() {
+        return None;
     }
-    None
+    let Expr::Bin("|", a, b) = &**val else {
+        return None;
+    };
+    packed_write_sides(path, a, b).or_else(|| packed_write_sides(path, b, a))
 }
 
-pub fn render_slot(slot: &E, records: &[StorageRecord]) -> String {
-    match &**slot {
-        Expr::Const(c) => storage_name(*c, 0, records),
-        Expr::Func(name, args) if name == "__mapslot" && args.len() == 2 => {
-            let base = match as_const(&args[1]) {
-                Some(c) => storage_name(c, 0, records),
-                None => render_slot(&args[1], records),
-            };
-            format!("{base}[{}]", render(&args[0], 0))
-        }
-        Expr::Bin("+", a, b) => {
-            if let Some(k) = as_const(b) {
-                if k < U256::from(64) {
-                    return format!("{}.m{}", render_slot(a, records), k.as_limbs()[0]);
-                }
+fn packed_write_sides(
+    path: &StoragePath,
+    keep: &E,
+    insert: &E,
+) -> Option<(StoragePath, E)> {
+    // What the keep side proves about the field being replaced.
+    enum Keep {
+        Masked(Option<u32>),
+        Narrow(u32),
+        Whole,
+    }
+    let keep_kind = match &**keep {
+        Expr::Bin("&", load, mask) => match (&**load, as_const(mask)) {
+            (Expr::SLoadPath(p), Some(m)) if path_key(p) == path_key(path) => {
+                // A mask clearing exactly the low field bits
+                // proves the field width.
+                let width = (0..256u32).find(|w| {
+                    m == if *w == 0 {
+                        U256::MAX
+                    } else {
+                        !((U256::from(1) << (*w as usize)) - U256::from(1))
+                    }
+                });
+                Keep::Masked(width)
             }
-            if let Some(k) = as_const(a) {
-                if k < U256::from(64) {
-                    return format!("{}.m{}", render_slot(b, records), k.as_limbs()[0]);
+            _ => return None,
+        },
+        Expr::Func(name, args) if args.len() == 1 => {
+            let width = cast_width(name)?;
+            match &*args[0] {
+                Expr::SLoadPath(p) if path_key(p) == path_key(path) => {
+                    Keep::Narrow(width)
                 }
+                _ => return None,
             }
-            format!("storage[{}]", render(slot, 0))
         }
-        _ => format!("storage[{}]", render(slot, 0)),
+        Expr::SLoadPath(p) if path_key(p) == path_key(path) => Keep::Whole,
+        _ => return None,
+    };
+    // The insert side: a value, optionally shifted into place
+    // and masked to the field.
+    let mut insert = insert.clone();
+    if let Expr::Bin("&", x, mask) = &*insert {
+        if as_const(mask).is_some() {
+            insert = x.clone();
+        } else if as_const(x).is_some() {
+            insert = mask.clone();
+        }
+    }
+    let (shift, value) = match &*insert {
+        Expr::Bin("<<", v, sh) => (as_const(sh)?.as_limbs()[0], v.clone()),
+        _ => (0, insert.clone()),
+    };
+    if shift % 8 != 0 || shift >= 256 {
+        return None;
+    }
+    let value_width = match &*value {
+        Expr::Func(name, args) if args.len() == 1 => cast_width(name),
+        _ => None,
+    };
+    let width = match keep_kind {
+        Keep::Masked(w) => w.or(value_width),
+        Keep::Narrow(_w) => {
+            // The kept low part ends where the inserted field
+            // begins; without a shift this is not a field write.
+            if shift == 0 {
+                return None;
+            }
+            value_width.or(Some(256 - shift as u32))
+        }
+        Keep::Whole => {
+            // The whole word is kept, so only a proven narrow
+            // insert is a field write; a bare or of a value or
+            // a flag stays a whole-word store.
+            Some(value_width?)
+        }
+    };
+    if let Some(w) = width {
+        if shift as u32 + w > 256 {
+            return None;
+        }
+    }
+    Some((
+        StoragePath::PackedField {
+            parent: Box::new(path.clone()),
+            bit_offset: shift as u32,
+            bit_width: width,
+        },
+        value,
+    ))
+}
+
+/// Width of a narrow integer cast name, when it is one.
+fn cast_width(name: &str) -> Option<u32> {
+    let digits = name
+        .strip_prefix("uint")
+        .or_else(|| name.strip_prefix("int"))?;
+    let width: u32 = digits.parse().ok()?;
+    if (8..=248).contains(&width) && width % 8 == 0 {
+        Some(width)
+    } else {
+        None
     }
 }
 
@@ -2920,6 +3713,17 @@ fn calldata_expr(off: &E, ctx: &Ctx) -> E {
     Rc::new(Expr::Calldata(off.clone()))
 }
 
+/// Width of a low-bits mask of the form 2^w - 1, when it is one.
+fn mask_width(m: U256) -> Option<u32> {
+    (1..=256u32).find(|w| {
+        m == if *w == 256 {
+            U256::MAX
+        } else {
+            (U256::from(1) << (*w as usize)) - U256::from(1)
+        }
+    })
+}
+
 /// and(x, mask) cleanups: address mask, small-int mask, packed
 /// storage field extraction.
 fn clean_and(a: E, b: E) -> E {
@@ -2941,17 +3745,30 @@ fn clean_and(a: E, b: E) -> E {
     }
     // Packed field: and(shr(shift, sload), mask)
     if let Expr::Bin(">>", inner, shift) = &*x {
-        if let Expr::SLoad(name) = &**inner {
+        if let Expr::SLoadPath(path) = &**inner {
             if let Some(sh) = as_const(shift) {
-                let offset = sh.as_limbs()[0] / 8;
-                return var(format!("{name}_{offset}"));
+                let sh = sh.as_limbs()[0];
+                if sh % 8 == 0 && !matches!(path, StoragePath::PackedField { .. }) {
+                    return Rc::new(Expr::SLoadPath(StoragePath::PackedField {
+                        parent: Box::new(path.clone()),
+                        bit_offset: sh as u32,
+                        bit_width: mask_width(m),
+                    }));
+                }
             }
         }
     }
-    if let Expr::SLoad(name) = &*x {
+    if let Expr::SLoadPath(path) = &*x {
         // Low packed field read, unless the mask is a flag test.
-        if m > U256::from(1) && m < (U256::from(1) << 248) {
-            return var(format!("{name}_0"));
+        if m > U256::from(1)
+            && m < (U256::from(1) << 248)
+            && !matches!(path, StoragePath::PackedField { .. })
+        {
+            return Rc::new(Expr::SLoadPath(StoragePath::PackedField {
+                parent: Box::new(path.clone()),
+                bit_offset: 0,
+                bit_width: mask_width(m),
+            }));
         }
         if m >= (U256::from(1) << 248) {
             return x;
@@ -3475,15 +4292,27 @@ impl<'a> Structurer<'a> {
                         inner_stop.insert(merge);
                     }
                     if t == merge && f != merge {
-                        self.text(indent, format!("if ({}) {{", render_cond(&negate(cond))));
+                        self.text(
+                            indent,
+                            honesty_mark_line(format!(
+                                "if ({}) {{",
+                                render_cond(&negate(cond))
+                            )),
+                        );
                         self.structure(f, &inner_stop, loops, indent + 1);
                         self.text(indent, "}".to_string());
                     } else if f == merge && t != merge {
-                        self.text(indent, format!("if ({}) {{", render_cond(cond)));
+                        self.text(
+                            indent,
+                            honesty_mark_line(format!("if ({}) {{", render_cond(cond))),
+                        );
                         self.structure(t, &inner_stop, loops, indent + 1);
                         self.text(indent, "}".to_string());
                     } else if t != merge && f != merge {
-                        self.text(indent, format!("if ({}) {{", render_cond(cond)));
+                        self.text(
+                            indent,
+                            honesty_mark_line(format!("if ({}) {{", render_cond(cond))),
+                        );
                         self.structure(t, &inner_stop, loops, indent + 1);
                         self.text(indent, "} else {".to_string());
                         self.structure(f, &inner_stop, loops, indent + 1);
@@ -3500,7 +4329,13 @@ impl<'a> Structurer<'a> {
                     } else {
                         let rendered: Vec<String> =
                             values.iter().map(|v| render(v, 0)).collect();
-                        self.text(indent, format!("return ({});", rendered.join(", ")));
+                        self.text(
+                            indent,
+                            honesty_mark_line(format!(
+                                "return ({});",
+                                rendered.join(", ")
+                            )),
+                        );
                     }
                     return;
                 }
@@ -3612,7 +4447,10 @@ impl<'a> Structurer<'a> {
                             self.text(indent, line);
                         }
                     }
-                    self.text(indent, format!("while ({}) {{", render_cond(&cond)));
+                    self.text(
+                        indent,
+                        honesty_mark_line(format!("while ({}) {{", render_cond(&cond))),
+                    );
                     let mut body_stop = inner_stop.clone();
                     body_stop.insert(header);
                     self.structure(t, &body_stop, &inner_loops, indent + 1);
@@ -3629,7 +4467,7 @@ impl<'a> Structurer<'a> {
                     }
                     self.text(
                         indent,
-                        format!("while ({}) {{", render_cond(&negate(&cond))),
+                        honesty_mark_line(format!("while ({}) {{", render_cond(&negate(&cond)))),
                     );
                     let mut body_stop = inner_stop.clone();
                     body_stop.insert(header);
@@ -3647,24 +4485,56 @@ impl<'a> Structurer<'a> {
 
 fn require_text(cond: &E, revert: &str) -> String {
     // revert is rendered as revert("reason") / revert() / revert X(..)
-    if let Some(inner) = revert
+    let line = if let Some(inner) = revert
         .strip_prefix("revert(")
         .and_then(|s| s.strip_suffix(')'))
     {
         if inner.is_empty() {
-            return format!("require({});", render_cond(cond));
+            format!("require({});", render_cond(cond))
+        } else {
+            format!("require({}, {});", render_cond(cond), inner)
         }
-        return format!("require({}, {});", render_cond(cond), inner);
+    } else {
+        format!("if (!({})) {revert};", render_cond(cond))
+    };
+    honesty_mark_line(line)
+}
+
+/// Honesty marks applied where a statement is rendered, so
+/// they travel with the typed statement instead of being
+/// patched onto finished text: a raw storage access says its
+/// slot was not recovered, elided call arguments say so, and
+/// the allocator pointer inside a guard is an unproven value,
+/// not a condition.
+fn honesty_mark_line(line: String) -> String {
+    let mut out = line;
+    if out.trim_start().starts_with("require(") && out.contains("free_mem") {
+        out = out.replace("free_mem", "unknown");
     }
-    format!("if (!({})) {revert};", render_cond(cond))
+    if out.contains("storage[") && !out.contains("slot not recovered") {
+        out.push_str(" // slot not recovered");
+    }
+    if out.contains("...)") && !out.contains("not recovered") {
+        out.push_str(" // args not recovered");
+    }
+    out
 }
 
 pub fn render_stmt(stmt: &Stmt) -> Vec<String> {
+    render_stmt_lines(stmt)
+        .into_iter()
+        .map(honesty_mark_line)
+        .collect()
+}
+
+fn render_stmt_lines(stmt: &Stmt) -> Vec<String> {
     match stmt {
         Stmt::Assign(name, e) => vec![format!("{name} = {};", render(e, 0))],
         Stmt::Expr(e) => vec![format!("{};", render(e, 0))],
-        Stmt::SStore(name, e) => vec![format!("{name} = {};", render(e, 0))],
-        Stmt::TStore(name, e) => vec![format!("tstore({name}, {});", render(e, 0))],
+        Stmt::SStore(path, e) => vec![format!("{} = {};", path.render(), render(e, 0))],
+        Stmt::TStore(path, e) => {
+            vec![format!("tstore({}, {});", path.render(), render(e, 0))]
+        }
         Stmt::Log {
             topics,
             data,
@@ -3985,8 +4855,7 @@ mod tests {
             0x30,
             State {
                 stack: vec![var("phi_30_0")],
-                mem: HashMap::new(),
-                inputs: 0,
+                ..State::default()
             },
         );
         let mut edges = HashMap::new();
@@ -3995,8 +4864,7 @@ mod tests {
                 (pred, 0x30),
                 State {
                     stack: vec![konst(value)],
-                    mem: HashMap::new(),
-                    inputs: 0,
+                    ..State::default()
                 },
             );
         }
@@ -4075,6 +4943,200 @@ mod tests {
         );
         assert_eq!(rename_inputs("return in2;", 2, 3), "return unknown;");
         assert_eq!(rename_inputs("return in0;", 0, 0), "return unknown;");
+    }
+
+
+    #[test]
+    fn storage_path_joins_through_merge_and_phi_assignment() {
+        // The same mapping entry arriving under two variable
+        // names joins to that entry; a different key stays a
+        // merge value instead of claiming either entry.
+        let path = StoragePath::Mapping {
+            parent: Box::new(StoragePath::Slot(U256::from(3))),
+            key: var("arg_0"),
+        };
+        let mut a = State {
+            stack: vec![var("var_1")],
+            ..State::default()
+        };
+        a.slot_bindings.insert("var_1".to_string(), path.clone());
+        let mut b = State {
+            stack: vec![var("var_2")],
+            ..State::default()
+        };
+        b.slot_bindings.insert("var_2".to_string(), path.clone());
+        let (merged, _) = merge_states(&a, &b, 0x40);
+        assert_eq!(
+            slot_path_of_bound(&merged.stack[0], &merged.slot_bindings).render(),
+            "storage_3[arg_0]"
+        );
+        let other = StoragePath::Mapping {
+            parent: Box::new(StoragePath::Slot(U256::from(3))),
+            key: var("arg_1"),
+        };
+        b.slot_bindings.insert("var_2".to_string(), other);
+        let (merged, _) = merge_states(&a, &b, 0x40);
+        assert_eq!(render(&merged.stack[0], 0), "phi_40_0");
+        // A merge variable assigned the same proven slot hash
+        // on every predecessor edge resolves accesses through
+        // it; assigned different hashes, it stays raw.
+        let hash = keccak_preimage(vec![var("arg_0"), konst(3)]);
+        let mut outs = BTreeMap::new();
+        outs.insert(
+            0x10,
+            BlockOut {
+                stmts: vec![Stmt::Assign("phi_40_0".into(), hash.clone())],
+                term: Some(Term::Next(0x40)),
+            },
+        );
+        outs.insert(
+            0x20,
+            BlockOut {
+                stmts: vec![Stmt::Assign("phi_40_0".into(), hash)],
+                term: Some(Term::Next(0x40)),
+            },
+        );
+        outs.insert(
+            0x40,
+            BlockOut {
+                stmts: vec![Stmt::Assign(
+                    "var_0".into(),
+                    Rc::new(Expr::SLoadPath(StoragePath::Field {
+                        parent: Box::new(StoragePath::Raw(var("phi_40_0"))),
+                        offset: 1,
+                    })),
+                )],
+                term: Some(Term::End),
+            },
+        );
+        canonicalize_region_paths(&mut outs);
+        let rendered: Vec<String> = outs[&0x40]
+            .stmts
+            .iter()
+            .flat_map(render_stmt)
+            .collect();
+        assert_eq!(rendered, vec!["var_0 = storage_3[arg_0].m1;".to_string()]);
+    }
+
+    #[test]
+    fn keccak_preimage_is_all_or_nothing() {
+        let mut decompiler = Decompiler::new(&[0x00]);
+        // Both words of a mapping slot preimage proven in
+        // memory: the preimage is captured and the slot is the
+        // mapping entry.
+        let mut st = State::default();
+        st.mem.insert("0".to_string(), var("arg_0"));
+        st.mem.insert("32".to_string(), konst(3));
+        let e = decompiler.keccak_expr(&st, &konst(0), &konst(64));
+        assert_eq!(
+            slot_path_of_bound(&e, &st.slot_bindings).render(),
+            "storage_3[arg_0]"
+        );
+        // One word missing: no partial preimage, the marked
+        // slice is the honest result and no path is claimed.
+        st.mem.remove("32");
+        let e = decompiler.keccak_expr(&st, &konst(0), &konst(64));
+        assert_eq!(
+            render(&e, 0),
+            "keccak256(mem[0..0 + 64] /* slice not recovered */)"
+        );
+        assert!(slot_path_of_bound(&e, &st.slot_bindings).contains_raw());
+        // A nested mapping slot value as the second word gives
+        // the nested entry, recursively.
+        let mut st = State::default();
+        st.mem.insert("0".to_string(), var("arg_1"));
+        st.mem.insert(
+            "32".to_string(),
+            keccak_preimage(vec![var("arg_0"), konst(3)]),
+        );
+        let e = decompiler.keccak_expr(&st, &konst(0), &konst(64));
+        assert_eq!(
+            slot_path_of_bound(&e, &st.slot_bindings).render(),
+            "storage_3[arg_0][arg_1]"
+        );
+    }
+
+    #[test]
+    fn temporary_elimination_preserves_effects() {
+        // A dead hash and a single-use hash are removed; the
+        // call, the log and the storage write all stay, in
+        // count and in place.
+        let mut outs = BTreeMap::new();
+        outs.insert(
+            0x10,
+            BlockOut {
+                stmts: vec![
+                    Stmt::Assign(
+                        "var_0".into(),
+                        keccak_slice(var("p"), konst(64)),
+                    ),
+                    Stmt::Assign(
+                        "var_1".into(),
+                        keccak_preimage(vec![var("arg_0"), konst(3)]),
+                    ),
+                    Stmt::Assign(
+                        "var_2".into(),
+                        var("address(arg_1).call.foo()"),
+                    ),
+                    Stmt::Log {
+                        topics: vec![konst(7)],
+                        data: vec![var("var_1")],
+                        data_raw: None,
+                    },
+                    Stmt::SStore(
+                        StoragePath::Slot(U256::from(0)),
+                        var("var_2"),
+                    ),
+                    Stmt::Assign("var_3".into(), bin("+", var("var_1"), konst(1))),
+                ],
+                term: Some(Term::ReturnJump(vec![var("var_3")])),
+            },
+        );
+        let effects = |outs: &BTreeMap<usize, BlockOut>| {
+            outs.values()
+                .flat_map(|o| o.stmts.iter())
+                .filter(|stmt| stmt_has_effect(stmt))
+                .count()
+        };
+        let before = effects(&outs);
+        eliminate_temporaries(&mut outs);
+        assert_eq!(effects(&outs), before);
+        let rendered: Vec<String> = outs[&0x10]
+            .stmts
+            .iter()
+            .flat_map(render_stmt)
+            .collect();
+        assert!(
+            rendered
+                .iter()
+                .any(|l| l == "var_2 = address(arg_1).call.foo();"),
+            "{rendered:?}"
+        );
+        assert!(
+            rendered.iter().any(|l| l.starts_with("log(")),
+            "{rendered:?}"
+        );
+        assert!(
+            rendered.iter().any(|l| l == "storage_0 = var_2;"),
+            "{rendered:?}"
+        );
+        // The dead slice hash is gone; the hash read twice
+        // keeps its assignment, and the single-use sum
+        // travelled into the return.
+        assert!(
+            !rendered.iter().any(|l| l.contains("slice not recovered")),
+            "{rendered:?}"
+        );
+        assert!(
+            rendered
+                .iter()
+                .any(|l| l.contains("keccak256(abi.encode(arg_0, 3))")),
+            "{rendered:?}"
+        );
+        assert!(
+            !rendered.iter().any(|l| l.starts_with("var_0 =")),
+            "{rendered:?}"
+        );
     }
 
     #[test]

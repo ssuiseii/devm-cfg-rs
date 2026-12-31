@@ -6,7 +6,6 @@ string storage_1; // slot 1, offset 0
 uint8 storage_2; // slot 2, offset 0
 mapping(address => uint256) storage_3; // slot 3, offset 0
 mapping(address => mapping(address => uint256)) storage_4; // slot 4, offset 0
-uint256 storage; // inferred from use
 
 // events:
 event Approval(address,address,uint256);
@@ -91,12 +90,11 @@ function allowance(address arg_0, address arg_1) view // selector 0xdd62ed3e {
 function internal_0() internal returns (uint256) {
     if ((256 * !(storage_0 & 1) - 1 & storage_0) / 2 != 0) {
         if (31 < (256 * !(storage_0 & 1) - 1 & storage_0) / 2) {
-            var_0 = keccak256(0);
-            var_1 = 32 + free_mem;
+            var_0 = 32 + free_mem;
             label_0x556:
-            var_2 = 32 + var_1;
-            var_1 = var_2;
-            if (32 + free_mem + (256 * !(storage_0 & 1) - 1 & storage_0) / 2 > 32 + var_1) {
+            var_1 = 32 + var_0;
+            var_0 = var_1;
+            if (32 + free_mem + (256 * !(storage_0 & 1) - 1 & storage_0) / 2 > 32 + var_0) {
                 goto label_0x556;
             }
         } else {
@@ -148,12 +146,11 @@ function internal_4(uint256 param_0) internal {
 function internal_7() internal returns (uint256) {
     if ((256 * !(storage_1 & 1) - 1 & storage_1) / 2 != 0) {
         if (31 < (256 * !(storage_1 & 1) - 1 & storage_1) / 2) {
-            var_0 = keccak256(1);
-            var_1 = 32 + free_mem;
+            var_0 = 32 + free_mem;
             label_0xba9:
-            var_2 = 32 + var_1;
-            var_1 = var_2;
-            if (32 + free_mem + (256 * !(storage_1 & 1) - 1 & storage_1) / 2 > 32 + var_1) {
+            var_1 = 32 + var_0;
+            var_0 = var_1;
+            if (32 + free_mem + (256 * !(storage_1 & 1) - 1 & storage_1) / 2 > 32 + var_0) {
                 goto label_0xba9;
             }
         } else {

@@ -256,3 +256,111 @@ enumeration.
   marked args-not-recovered. Blind retest is now meaningful:
   inN is zero and unproven values are marked, so the score
   measures reconstruction, not operand leakage.
+
+## Phase 6: typed IR and storage paths (31 Dec 2026)
+- Scope: generic decompiler for any contract; every benchmark
+  below is one sample, and a fifth contract not used while
+  developing this phase is measured alongside. No benchmark
+  name, address or selector in the new code.
+- Typed expression layer: StoragePath (root slot, mapping
+  entry, struct field, packed field, raw unrecovered slot),
+  storage and transient loads carrying a path, hash nodes
+  carrying either a proven preimage or the marked memory
+  slice, and an explicit unknown node replacing the unknown
+  variable name on every path this phase touches. Stores carry
+  a path instead of rendered text. Substitution, structural
+  identity and rendering all walk the typed nodes, including
+  mapping keys and hash preimages.
+- Hash capture is all or nothing at hash time: a proven word
+  length with every preimage word known in the memory model
+  captures the preimage; any missing word yields the marked
+  slice, never a partial preimage. A two-word preimage whose
+  second word is a proven slot value is a mapping entry,
+  recursively for nested mappings and for a mapping field
+  inside a struct; a small constant offset from a slot value
+  is a struct field, with offsets accumulating.
+- Paths flow: a hash proven to be a mapping slot binds its
+  assigned variable to that path in the abstract state, merged
+  by intersection so a path only flows where every predecessor
+  proved it. The same path arriving at a merge under different
+  variable names joins to that path; a different path stays a
+  merge value. After merge assignments are materialized, a
+  region pass resolves accesses through assignment and merge
+  variables bound to one proven path, and leaves conflicting
+  assignments raw and marked. Packed reads and read-modify-
+  write packed writes decompose to packed fields over any
+  proven parent path, not only plain slots.
+- Moved from rendered-text recovery to the typed layer, with
+  the text passes deleted: storage access canonicalization
+  (now path binding and resolution), repeated hash slice
+  reuse (now hash reuse in the abstract state, merged by
+  intersection so reuse only happens where the defining
+  assignment dominates), and honesty marks (raw slot, elided
+  call arguments, allocator pointer in a guard), now applied
+  where statements and conditions render. A raw path also no
+  longer invents a storage declaration.
+- Temporaries: pure single-assignment variables read nowhere
+  are dropped, and pure variables read once in their own block
+  are inlined at the read when nothing between can change the
+  value. Effectful assignments are never touched; a test
+  counts effects before and after. This is the first slice of
+  the side-effect-only statement step, not the whole of it:
+  multi-use and cross-block temporaries still render as
+  assignments.
+- Still text-level, with reasons: getter-derived storage
+  names and constant naming need the whole contract and its
+  declarations, while the typed layer is per region; struct
+  layout inference and declaration synthesis aggregate access
+  patterns contract-wide over declarations that are still
+  emitted as text (packed write decomposition itself moved;
+  the layout-known rewrite remains for patterns the typed
+  layer cannot prove alone); entry-guard unwrapping, goto and
+  label cleanup and assigned-merge renaming operate on
+  structured shape, and the structurer still emits text lines
+  rather than a structured statement tree; dead allocator
+  assignments are paired with their decode comment, which the
+  typed dead-temporary pass deliberately does not orphan;
+  known-event log recovery remains for rendered log lines
+  whose topic the typed log statement did not already emit.
+- Measured before -> after (lines / unknown / phi / goto-label
+  / mload-mstore / raw storage / keccak / named+raw calls /
+  selectors / require with message of total / emit), same
+  counting script both sides:
+  morpho 921/36/52/27/19/50/34/12+2/28/0 of 63/16 ->
+  875/35/47/27/17/49/33/12+2/28/0 of 63/16;
+  stbnb 2721/185/367/121/83/37/13/27+2/30/7 of 165/11 ->
+  2686/184/310/121/79/15/15/27+2/30/7 of 165/11;
+  wbnb 177/0/4/6/10/0/2/0+0/11/0 of 4/5 ->
+  174/0/4/6/10/0/0/0+0/11/0 of 4/5;
+  weirdmachine 1589/21/579/48/23/54/26/1+0/31/1 of 31/0 ->
+  1528/21/519/48/23/53/24/1+0/31/1 of 31/0;
+  pancake-router (new foreign sample) 987/4/205/24/141/0/2/
+  37+3/24/17 of 256/0 -> 985/4/205/24/141/0/1/37+3/24/17 of
+  256/0. Call, emit and selector counts do not drop anywhere;
+  storage write statement counts are unchanged in all five
+  (31/69/8/36/0 by direct count). The keccak count rises by
+  two in one sample because a slot value consumed as a plain
+  value now renders its exact hash computation instead of
+  masquerading as the stored value; raw storage accesses fall
+  by twenty-two there in exchange.
+- Examples: a packed boolean write over a nested mapping
+  entry changed from a whole-word or-pattern to a packed
+  field assignment; a struct mapping field whose slot hash
+  was previously lost through assignments now renders as the
+  nested entry with its field, in place of a raw access with
+  a not-recovered mark.
+- cargo test: 15 passed, including new tests for path join
+  through a merge and merge assignments, all-or-nothing
+  preimage capture with nested mapping recursion, and
+  temporary elimination preserving effect counts.
+- Remaining blockers: slot values passed as internal call
+  arguments lose their path at the region boundary and render
+  raw in the callee; helper template lines are still rendered
+  text, so paths inside them cannot be resolved by the typed
+  passes; struct field offsets are only claimed below sixty-
+  four words; hash preimages are only captured for word
+  multiples up to the existing cap, with packed or dynamic
+  preimages staying marked slices; merge values whose
+  predecessors carry genuinely different paths stay merge
+  variables, which is the honest result but still the largest
+  readability cost in the bigger samples.

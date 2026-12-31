@@ -34,7 +34,6 @@ struct struct_8 {
     uint256 m4;
 }
 mapping(bytes32 => struct_8) storage_8; // slot 8, offset 0
-uint256 storage; // inferred from use
 
 // events:
 event AccrueInterest(bytes32,uint256,uint256,uint256);
@@ -68,55 +67,52 @@ function accrueInterest((address,address,address,address,uint256) arg_0) // sele
     if (!var_2) {
         return;
     } else {
-        var_22 = 64;
+        var_19 = 64;
         if (address(arg_0.3) != 0) {
-            var_3 = (free_mem + 4) + 352;
-            var_4 = address(arg_0.3).call.borrowRate(...); // args not recovered
-            require(var_4 != 0);
-            var_23 = 0;
-            if (var_4 != 0) {
-                var_24 = 32;
+            var_3 = address(arg_0.3).call.borrowRate(...); // args not recovered
+            require(var_3 != 0);
+            var_20 = 0;
+            if (var_3 != 0) {
+                var_21 = 32;
                 if (32 > returndatasize()) {
-                    var_24 = returndatasize();
+                    var_21 = returndatasize();
                 }
-                require(var_24 >= 32);
-                var_23 = abi.decode(returndata, (uint256));
+                require(var_21 >= 32);
+                var_20 = abi.decode(returndata, (uint256));
                 label_0x345f:
-                var_5 = (var_23) * (var_2);
+                var_4 = (var_20) * (var_2);
             } else {
                 goto label_0x345f;
             }
-            var_6 = ((var_5)) * ((var_5));
-            var_7 = ((var_6) / 2e18) * ((phi_34b0_23));
-            var_8 = ((phi_34c7_21)) + ((phi_34c7_26 / 2e18));
-            var_9 = ((var_8)) + (((var_7) / 3e18));
-            var_10 = (storage_3[var_1].m1_0) * ((var_9));
-            var_11 = uint128(((var_10) / 1e18));
-            var_12 = uint128((storage_3[var_1].m1_0)) + uint128(((var_11)));
-            storage_3[var_1].m1_0 = uint128(var_12);
-            var_13 = uint128((((phi_34fb_22 / 1e18))));
-            var_14 = uint128((storage_3[var_1].m0_0)) + uint128(((var_13)));
-            storage_3[var_1].m0_0 = uint128(var_14);
+            var_5 = ((var_4)) * ((var_4));
+            var_6 = ((var_5) / 2e18) * ((phi_34b0_23));
+            var_7 = ((phi_34c7_21)) + ((phi_34c7_26 / 2e18));
+            var_8 = ((var_7)) + (((var_6) / 3e18));
+            var_9 = (storage_3[var_1].m1_0) * ((var_8));
+            var_10 = uint128(((var_9) / 1e18));
+            var_11 = uint128((storage_3[var_1].m1_0)) + uint128(((var_10)));
+            storage_3[var_1].m1_0 = uint128(var_11);
+            var_12 = uint128((((phi_34fb_22 / 1e18))));
+            var_13 = uint128((storage_3[var_1].m0_0)) + uint128(((var_12)));
+            storage_3[var_1].m0_0 = uint128(var_13);
             if (storage_3[var_1].m2_16 != 0) {
-                var_15 = ((((phi_3521_15)))) * (storage_3[var_1].m2_16);
-                var_16 = (storage_3[var_1].m0_0) - ((var_15) / 1e18);
-                var_17 = internal_14(storage_3[var_1].m0_16, var_16, phi_35bf_24 / 1e18, phi_35aa_15, 0xffffffffffffffffffffffffffffffffffffffff);
-                var_18 = (storage_2[var_1][address(storage_feeRecipient)].m0) + ((var_17));
-                storage_2[var_1][address(storage_feeRecipient)].m0 = var_18;
-                var_19 = uint128(((phi_35e1_15)));
-                var_20 = storage_3[var_1].m0_16 + uint128(((var_19)));
+                var_14 = ((((phi_3521_15)))) * (storage_3[var_1].m2_16);
+                var_15 = (storage_3[var_1].m0_0) - ((var_14) / 1e18);
+                var_16 = internal_14(storage_3[var_1].m0_16, var_15, phi_35bf_24 / 1e18, phi_35aa_15, 0xffffffffffffffffffffffffffffffffffffffff);
+                var_17 = (storage_2[var_1][address(storage_feeRecipient)].m0) + ((var_16));
+                storage_2[var_1][address(storage_feeRecipient)].m0 = var_17;
             }
             emit AccrueInterest(...); // event data not recovered
-            var_22 = 2;
+            var_19 = 2;
             label_0x33cf:
-            var_21 = keccak256(mem[3..3 + 0] /* slice not recovered */);
-            storage[var_21].m2 = storage[var_21].m2 | block.timestamp & var_22; // slot not recovered
+            var_18 = keccak256(mem[3..3 + 0] /* slice not recovered */);
+            storage[var_18].m2 = storage[var_18].m2 | block.timestamp & var_19; // slot not recovered
         } else {
             goto label_0x33cf;
         }
     }
     // unresolved phi origins: phi_34b0_23, phi_34c7_21, phi_34c7_26, phi_34fb_22
-    // unresolved phi origins: phi_3521_15, phi_35aa_15, phi_35bf_24, phi_35e1_15
+    // unresolved phi origins: phi_3521_15, phi_35aa_15, phi_35bf_24
     // unstructured: no CFG block at 0xffffffffffffffff
 }
 
@@ -128,91 +124,78 @@ function repay((address,address,address,address,uint256) arg_0, uint256 arg_1, u
     var_9 = free_mem;
     internal_21(var_1, var_4);
     if (var_9 != 0) {
-        var_10 = keccak256(mem[var_2..var_2 + 64] /* slice not recovered */);
-        internal_22(storage[var_10].m1 >> 128, 0, 3); // slot not recovered
-        var_29 = 32;
-        var_30 = 0;
-        var_31 = var_8;
+        internal_22(storage[keccak256(mem[var_2..var_2 + 64] /* slice not recovered */)].m1 >> 128, 0, 3); // slot not recovered
+        var_20 = 32;
+        var_21 = 0;
+        var_22 = var_8;
     } else {
-        var_11 = var_10;
-        var_12 = internal_14(storage[var_11].m1 >> 128, 0, var_0, var_6, var_1); // slot not recovered
-        var_29 = var_6;
-        var_30 = var_0;
-        var_31 = var_12;
+        var_10 = internal_14(storage[keccak256(mem[var_2..var_2 + 64] /* slice not recovered */)].m1 >> 128, 0, var_0, var_6, var_1); // slot not recovered
+        var_20 = var_6;
+        var_21 = var_0;
+        var_22 = var_10;
     }
-    var_13 = uint128((var_31));
-    var_14 = var_10;
-    var_15 = var_10;
-    var_16 = uint128((0)) - uint128((var_13));
-    storage[var_15].m1 = storage[var_15].m1 | 0; // slot not recovered
-    var_17 = uint128((var_31));
-    var_18 = var_10;
-    var_19 = uint128((storage[var_18].m1 >> 128)) - uint128((var_17)); // slot not recovered
-    var_20 = keccak256(mem[!var_7..!var_7 + 64] /* slice not recovered */);
-    var_21 = uint128(((storage[var_20].m1 & var_19 > var_31) * ((storage[var_20].m1 & var_19) - var_31))); // slot not recovered
-    var_22 = var_20;
-    storage[var_22].m1 = 0 | var_21 & var_19; // slot not recovered
-    emit Repay(indexed: var_29, indexed: msg.sender, indexed: var_1);
+    var_11 = keccak256(mem[var_2..var_2 + 64] /* slice not recovered */);
+    storage[var_11].m1 = storage[var_11].m1 | 0; // slot not recovered
+    var_12 = uint128((var_22));
+    var_13 = uint128((storage[var_11].m1 >> 128)) - uint128((var_12)); // slot not recovered
+    var_14 = keccak256(mem[!var_7..!var_7 + 64] /* slice not recovered */);
+    var_15 = uint128(((storage[var_14].m1 & var_13 > var_22) * ((storage[var_14].m1 & var_13) - var_22))); // slot not recovered
+    storage[var_14].m1 = 0 | var_15 & var_13; // slot not recovered
+    emit Repay(indexed: var_20, indexed: msg.sender, indexed: var_1);
     if (address(0xffffffffffffffffffffffffffffffff) != 0) {
         require(extcodesize(msg.sender) != 0);
-        var_23 = ((free_mem + 4) + 31 & 0xffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffe0) + (free_mem + 4) + 96;
-        var_24 = msg.sender.call.onMorphoRepay(...); // args not recovered
-        require(var_24 != 0);
-        if (var_24 != 0) {
+        var_16 = msg.sender.call.onMorphoRepay(...); // args not recovered
+        require(var_16 != 0);
+        if (var_16 != 0) {
         }
-        internal_29(var_31, address(this), msg.sender, var_1 & var_30);
+        internal_29(var_22, address(this), msg.sender, var_1 & var_21);
     } else {
-        var_26 = msg.sender.call.transferFrom(...); // args not recovered
-        var_27 = (!returndatasize()) ? (96) : (free_mem);
-        require(var_26);
-        var_32 = !mload(var_27);
-        if (mload(var_27) != 0) {
-            var_28 = mload((var_27 + 32));
-            var_32 = var_28;
+        var_17 = msg.sender.call.transferFrom(...); // args not recovered
+        var_18 = (!returndatasize()) ? (96) : (free_mem);
+        require(var_17);
+        var_23 = !mload(var_18);
+        if (mload(var_18) != 0) {
+            var_19 = mload((var_18 + 32));
+            var_23 = var_19;
         }
-        if (!var_32) {
+        if (!var_23) {
             require(0 < 0x8c379a000000000000000000000000000000000000000000000000000000000, Error(string));
             internal_31(0, free_mem, 0x8c379a000000000000000000000000000000000000000000000000000000000, free_mem, 32, free_mem, 32, 4208, var_4);
         } else {
             goto 0; // unresolved dynamic jump
         }
     }
-    return (var_31, 0x7472616e7366657246726f6d2072657475726e65642066616c73650000000000);
+    return (var_22, 0x7472616e7366657246726f6d2072657475726e65642066616c73650000000000);
     // unstructured: jump to entry 0x0 at block 0x2f47 (destination lost in merge)
 }
 
 function supplyCollateral((address,address,address,address,uint256) arg_0, uint256 arg_1, address arg_2, bytes arg_3) // selector 0x238d6579 {
     var_1 = arg_2;
     (var_2, var_3) = internal_17(msg.data.length, 4 + arg_3);
-    var_4 = keccak256(abi.encode(arg_0.0, arg_0.1, arg_0.2, arg_0.3, arg_0.4));
+    var_4 = free_mem;
     var_5 = free_mem;
-    var_6 = free_mem;
     require(address(var_2) != 0);
-    var_8 = uint128((var_3));
-    var_9 = keccak256(mem[var_1..var_1 + 64] /* slice not recovered */);
-    var_10 = var_9;
-    var_11 = uint128((storage[var_10].m1 >> 128)) + uint128((var_8)); // slot not recovered
-    emit SupplyCollateral(indexed: var_11, indexed: msg.sender, indexed: var_6, 0xffffffffffffffffffffffffffffffffffffffff);
-    if (var_5 != 0) {
+    var_6 = uint128((var_3));
+    var_7 = uint128((storage[(keccak256(mem[var_1..var_1 + 64] /* slice not recovered */))].m1 >> 128)) + uint128((var_6)); // slot not recovered
+    emit SupplyCollateral(indexed: var_7, indexed: msg.sender, indexed: var_5, 0xffffffffffffffffffffffffffffffffffffffff);
+    if (var_4 != 0) {
         require(extcodesize(msg.sender) != 0);
-        var_12 = ((free_mem + 4) + 31 & 0xffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffe0) + (free_mem + 4) + 96;
-        var_13 = msg.sender.call.onMorphoSupplyCollateral(...); // args not recovered
-        require(var_13 != 0);
-        if (var_13 != 0) {
+        var_8 = msg.sender.call.onMorphoSupplyCollateral(...); // args not recovered
+        require(var_8 != 0);
+        if (var_8 != 0) {
         }
         label_0x282e:
     } else {
         goto label_0x282e;
     }
-    var_15 = msg.sender.call.transferFrom(...); // args not recovered
-    var_16 = (!returndatasize()) ? (96) : (free_mem);
-    require(((var_15)));
-    var_18 = !mload(phi_3b83_7);
-    if (mload(var_16) != 0) {
-        var_17 = mload(((phi_3b83_7) + 32));
-        var_18 = phi_3be1_7;
+    var_9 = msg.sender.call.transferFrom(...); // args not recovered
+    var_10 = (!returndatasize()) ? (96) : (free_mem);
+    require(((var_9)));
+    var_11 = !mload(phi_3b83_7);
+    if (mload(var_10) != 0) {
+        var_11 = phi_3be1_7;
     }
-    if (!var_18) {
+    if (!var_11) {
         require(0 < 0x8c379a000000000000000000000000000000000000000000000000000000000, Error(string));
         internal_31(0, free_mem, 0x8c379a000000000000000000000000000000000000000000000000000000000, free_mem, 32, free_mem, 32, 1211, var_3);
         return mem[var_3..var_3 + var_3]; // return data not recovered
@@ -230,12 +213,10 @@ function setFee((address,address,address,address,uint256) arg_0, uint256 arg_1) 
     var_2 = keccak256(mem[0x139d6f58e9a127229667c8e3b36e88890a66cfc8ab1024ddc513e189e125b75b..0x139d6f58e9a127229667c8e3b36e88890a66cfc8ab1024ddc513e189e125b75b + 160] /* slice not recovered */);
     var_3 = keccak256(abi.encode(arg_0.0, arg_0.1));
     var_4 = free_mem;
-    var_5 = keccak256(mem[var_2..var_2 + 64] /* slice not recovered */);
-    var_6 = free_mem;
+    var_5 = free_mem;
     require(0xffffffffffffffffffffffffffffffff <= 25e16);
-    internal_21(var_2, 0x139d6f58e9a127229667c8e3b36e88890a66cfc8ab1024ddc513e189e125b75b, var_4, var_6);
-    var_7 = keccak256(abi.encode(arg_0.0, arg_0.1));
-    storage[var_7].m2 = uint128(storage[var_7].m2) | uint128(var_1) << 128 & 0xffffffffffffffffffffffffffffffff00000000000000000000000000000000; // slot not recovered
+    internal_21(var_2, 0x139d6f58e9a127229667c8e3b36e88890a66cfc8ab1024ddc513e189e125b75b, var_4, var_5);
+    storage[var_3].m2 = uint128(storage[var_3].m2) | uint128(var_1) << 128 & 0xffffffffffffffffffffffffffffffff00000000000000000000000000000000; // slot not recovered
     log(topics: [32, var_2], data: mem[free_mem..]); // event not recovered
     return mem[var_0..var_0 + var_0]; // return data not recovered
 }
@@ -253,13 +234,12 @@ function feeRecipient() view // selector 0x46904840 {
 }
 
 function enableLltv(uint256 arg_0) // selector 0x4d98a93b {
-    var_1 = keccak256(mem[0x297b80e7a896fad470c630f6575072d609bde997260ff3db851939405ec29139..0x297b80e7a896fad470c630f6575072d609bde997260ff3db851939405ec29139 + 64] /* slice not recovered */);
-    var_2 = free_mem;
-    require(var_2 < 1e18);
-    var_3 = keccak256(mem[32..32 + 64] /* slice not recovered */);
-    storage[var_3] = storage[var_3] | 1; // slot not recovered
+    var_0 = free_mem;
+    require(var_0 < 1e18);
+    var_1 = keccak256(mem[32..32 + 64] /* slice not recovered */);
+    storage[var_1] = storage[var_1] | 1; // slot not recovered
     log(topics: [arg_0], data: mem[free_mem..]); // event not recovered
-    return var_2;
+    return var_0;
 }
 
 function borrow((address,address,address,address,uint256) arg_0, uint256 arg_1, uint256 arg_2, address arg_3, address arg_4) // selector 0x50d8cd4b {
@@ -268,56 +248,52 @@ function borrow((address,address,address,address,uint256) arg_0, uint256 arg_1, 
     var_6 = free_mem;
     require(!var_6 ^ !var_1);
     require(address(var_2) != 0);
-    var_9 = (msg.sender != address((var_5))) ? (uint8(storage_isAuthorized[address((var_5))][msg.sender])) : (msg.sender == address((var_5)));
+    var_7 = (msg.sender != address((var_5))) ? (uint8(storage_isAuthorized[address((var_5))][msg.sender])) : (msg.sender == address((var_5)));
     internal_21(var_1, address(var_2));
-    if (var_9 != 0) {
-        var_10 = keccak256(mem[var_0..var_0 + 64] /* slice not recovered */);
-        var_11 = internal_36(storage[var_10].m1 >> 128, storage[var_10].m1 & var_3, 3, var_0); // slot not recovered
-        var_25 = !var_6;
-        var_26 = var_0;
-        var_27 = var_11;
-        var_28 = !var_6;
-        var_29 = var_11;
-        var_30 = var_5;
+    if (var_7 != 0) {
+        var_8 = keccak256(mem[var_0..var_0 + 64] /* slice not recovered */);
+        var_9 = internal_36(storage[var_8].m1 >> 128, storage[var_8].m1 & var_3, 3, var_0); // slot not recovered
+        var_19 = !var_6;
+        var_20 = var_0;
+        var_21 = var_9;
+        var_22 = !var_6;
+        var_23 = var_9;
+        var_24 = var_5;
     } else {
-        var_12 = var_10;
-        internal_37(storage[var_12].m1 >> 128, storage[var_12].m1 & var_3, 32); // slot not recovered
-        var_25 = 0xffffffffffffffffffffffffffffffff;
-        var_26 = 32;
-        var_27 = var_0;
-        var_28 = var_4;
-        var_29 = 32;
-        var_30 = var_0;
+        var_10 = keccak256(mem[var_0..var_0 + 64] /* slice not recovered */);
+        internal_37(storage[var_10].m1 >> 128, storage[var_10].m1 & var_3, 32); // slot not recovered
+        var_19 = 0xffffffffffffffffffffffffffffffff;
+        var_20 = 32;
+        var_21 = var_0;
+        var_22 = var_4;
+        var_23 = 32;
+        var_24 = var_0;
     }
-    var_13 = uint128((var_25));
-    var_14 = keccak256(mem[var_26..var_26 + 64] /* slice not recovered */);
-    var_15 = uint128((storage_3[0].m1_0 & var_3)) + uint128((var_13));
-    storage_3[0].m1_0 = storage_3[0].m1_0 | var_15 & var_3;
-    var_16 = uint128((var_25));
-    var_17 = var_14;
-    var_18 = uint128((storage[var_17].m1 >> 128)) + uint128((var_16)); // slot not recovered
-    storage[var_17].m1 = var_18 << 128 & 0xffffffffffffffffffffffffffffffff00000000000000000000000000000000 | uint128(storage[var_17].m1); // slot not recovered
-    var_19 = uint128((var_29));
-    var_20 = var_14;
-    var_21 = uint128((storage[var_20].m1 & var_3)) + uint128((var_19)); // slot not recovered
-    storage[var_20].m1 = storage[var_20].m1 | var_21 & var_3; // slot not recovered
-    var_22 = internal_38(0xffffffffffffffffffffffffffffffff, var_1, address(var_2));
-    require(var_22);
-    var_24 = var_14;
-    require((storage[var_24] & var_3 >= storage[var_24].m1 & var_3)); // slot not recovered
-    emit Borrow(indexed: var_1, indexed: 0, indexed: var_30, msg.sender, var_29, var_28);
-    internal_42(var_29, 0xffffffffffffffffffffffffffffffffffffffff, 0);
-    return (var_27, var_29);
+    var_11 = uint128((var_19));
+    var_12 = keccak256(mem[var_20..var_20 + 64] /* slice not recovered */);
+    var_13 = uint128((storage_3[0].m1_0 & var_3)) + uint128((var_11));
+    storage_3[0].m1_0 = storage_3[0].m1_0 | var_13 & var_3;
+    var_14 = uint128((var_19));
+    var_15 = uint128((storage[var_12].m1 >> 128)) + uint128((var_14)); // slot not recovered
+    storage[var_12].m1 = var_15 << 128 & 0xffffffffffffffffffffffffffffffff00000000000000000000000000000000 | uint128(storage[var_12].m1); // slot not recovered
+    var_16 = uint128((var_23));
+    var_17 = uint128((storage[var_12].m1 & var_3)) + uint128((var_16)); // slot not recovered
+    storage[var_12].m1 = storage[var_12].m1 | var_17 & var_3; // slot not recovered
+    var_18 = internal_38(0xffffffffffffffffffffffffffffffff, var_1, address(var_2));
+    require(var_18);
+    require((storage[var_12] & var_3 >= storage[var_12].m1 & var_3)); // slot not recovered
+    emit Borrow(indexed: var_1, indexed: 0, indexed: var_24, msg.sender, var_23, var_22);
+    internal_42(var_23, 0xffffffffffffffffffffffffffffffffffffffff, 0);
+    return (var_21, var_23);
 }
 
 function enableIrm(address arg_0) // selector 0x5a64f51e {
     var_0 = arg_0;
     var_1 = free_mem;
-    var_2 = keccak256(mem[0xffffffffffffffffffffffffffffffffffffffff..0xffffffffffffffffffffffffffffffffffffffff + 64] /* slice not recovered */);
-    var_3 = free_mem;
-    var_4 = keccak256(mem[var_1 & var_0..var_1 & var_0 + 64] /* slice not recovered */);
-    storage[var_4] = storage[var_4] | 1; // slot not recovered
-    emit EnableIrm(indexed: var_3);
+    var_2 = free_mem;
+    var_3 = keccak256(mem[var_1 & var_0..var_1 & var_0 + 64] /* slice not recovered */);
+    storage[var_3] = storage[var_3] | 1; // slot not recovered
+    emit EnableIrm(indexed: var_2);
     return mem[var_1 & var_0..(var_1 & var_0) + (var_1 & var_0)]; // return data not recovered
 }
 
@@ -326,39 +302,37 @@ function withdraw((address,address,address,address,uint256) arg_0, uint256 arg_1
     var_5 = keccak256(mem[var_0..var_0 + 160] /* slice not recovered */);
     var_6 = free_mem;
     require(!var_6 ^ !var_3);
-    var_8 = free_mem;
-    var_9 = (msg.sender != address((var_2))) ? (uint8(storage_isAuthorized[address((var_2))][msg.sender])) : (msg.sender == address((var_2)));
+    var_7 = free_mem;
+    var_8 = (msg.sender != address((var_2))) ? (uint8(storage_isAuthorized[address((var_2))][msg.sender])) : (msg.sender == address((var_2)));
     internal_21(var_3, var_5);
-    if (var_9 != 0) {
-        var_10 = keccak256(mem[var_2..var_2 + var_4] /* slice not recovered */);
-        var_11 = internal_36(storage[var_10] >> 128, uint128(storage[var_10]), var_8, 7950); // slot not recovered
-        var_24 = var_4;
-        var_25 = !var_6;
-        var_26 = var_11;
+    if (var_8 != 0) {
+        var_9 = keccak256(mem[var_2..var_2 + var_4] /* slice not recovered */);
+        var_10 = internal_36(storage[var_9] >> 128, uint128(storage[var_9]), var_7, 7950); // slot not recovered
+        var_21 = var_4;
+        var_22 = !var_6;
+        var_23 = var_10;
     } else {
-        var_12 = var_10;
-        internal_37(storage[var_12] >> 128, uint128(storage[var_12]), var_0); // slot not recovered
-        var_24 = var_0;
-        var_25 = var_2;
-        var_26 = var_0;
+        var_11 = keccak256(mem[var_2..var_2 + var_4] /* slice not recovered */);
+        internal_37(storage[var_11] >> 128, uint128(storage[var_11]), var_0); // slot not recovered
+        var_21 = var_0;
+        var_22 = var_2;
+        var_23 = var_0;
     }
-    var_13 = keccak256(mem[var_2..var_2 + var_24] /* slice not recovered */);
-    var_14 = keccak256(mem[0..0 + var_24] /* slice not recovered */);
-    var_15 = (storage[var_14]) - (var_25); // slot not recovered
-    storage[var_14] = var_15; // slot not recovered
-    var_16 = uint128((var_25));
-    var_17 = var_13;
-    var_18 = uint128((storage[var_17] >> 128)) - uint128((var_16)); // slot not recovered
-    var_19 = uint128((address(var_0)));
-    var_20 = keccak256(mem[var_18..var_18 + var_2] /* slice not recovered */);
-    var_21 = uint128((uint128(storage[var_20]))) - uint128((var_19)); // slot not recovered
-    storage[var_20] = storage[var_20] | uint128(var_21); // slot not recovered
-    var_22 = var_20;
-    var_23 = free_mem;
-    emit Withdraw(indexed: var_23, indexed: var_3, indexed: address(var_1), msg.sender, address(var_0), 2752);
+    var_12 = keccak256(mem[var_2..var_2 + var_21] /* slice not recovered */);
+    var_13 = keccak256(mem[0..0 + var_21] /* slice not recovered */);
+    var_14 = (storage[var_13]) - (var_22); // slot not recovered
+    storage[var_13] = var_14; // slot not recovered
+    var_15 = uint128((var_22));
+    var_16 = uint128((storage[var_12] >> 128)) - uint128((var_15)); // slot not recovered
+    var_17 = uint128((address(var_0)));
+    var_18 = keccak256(mem[var_16..var_16 + var_2] /* slice not recovered */);
+    var_19 = uint128((uint128(storage[var_18]))) - uint128((var_17)); // slot not recovered
+    storage[var_18] = storage[var_18] | uint128(var_19); // slot not recovered
+    var_20 = free_mem;
+    emit Withdraw(indexed: var_20, indexed: var_3, indexed: address(var_1), msg.sender, address(var_0), 2752);
     internal_43(free_mem, address(var_0), free_mem, free_mem + 36 + 64, free_mem + 32);
-    goto var_26; // unresolved dynamic jump
-    // unstructured: unresolved dynamic jump at block 0x3a9d to var_26
+    goto var_23; // unresolved dynamic jump
+    // unstructured: unresolved dynamic jump at block 0x3a9d to var_23
 }
 
 function market(bytes32 arg_0) view // selector 0x5c60e39a {
@@ -385,62 +359,54 @@ function extSloads(bytes32[] arg_0) view // selector 0x7784c685 {
         } else {
             var_0 = internal_45(calldataload(4 + arg_0));
             var_1 = internal_45(calldataload(4 + arg_0));
-            var_3 = 0;
-            while (var_3 < calldataload(4 + arg_0)) {
-                var_2 = 1 + ((var_3));
+            var_2 = 0;
+            while (var_2 < calldataload(4 + arg_0)) {
                 require(phi_1b75_10 < calldataload(4 + arg_0), Panic(50));
-                var_3 = phi_1b8d_10;
+                var_2 = phi_1b8d_10;
             }
-            var_4 = free_mem + 64;
-            var_5 = 0;
-            while (var_5 < 32) {
-                var_4 = 32 + phi_1b5e_4;
-                var_5 = 1 + phi_1b5e_8;
+            var_3 = free_mem + 64;
+            var_4 = 0;
+            while (var_4 < 32) {
+                var_3 = 32 + phi_1b5e_4;
+                var_4 = 1 + phi_1b5e_8;
             }
-            return mem[free_mem..free_mem + var_4 - free_mem]; // return data not recovered
+            return mem[free_mem..free_mem + var_3 - free_mem]; // return data not recovered
         }
     }
     // unresolved phi origins: phi_1b5e_4, phi_1b5e_8, phi_1b75_10, phi_1b8d_10
 }
 
 function setAuthorizationWithSig((address,address,bool,uint256,uint256) arg_0, (uint8,bytes32,bytes32) arg_1) // selector 0x8069218f {
-    var_0 = arg_0;
-    var_1 = arg_1;
     require(!(arg_0.2 - (arg_0.2 != 0)));
     require(block.timestamp <= arg_0.4);
-    var_2 = 1 + (storage_nonce[unknown]);
-    storage_nonce[unknown] = var_2;
+    var_0 = 1 + ((keccak256(abi.encode(unknown, 7))));
+    storage_nonce[unknown] = var_0;
     require(arg_0.3 == storage_nonce[unknown]);
-    var_3 = keccak256(mem[free_mem + 32..free_mem + 32 + 192] /* slice not recovered */);
     if ((free_mem + 352 > 18446744073709551615) | (free_mem + 352 < free_mem + 224) != 0) {
         revert(Panic(65));
     } else {
-        var_4 = keccak256(mem[free_mem + 256..free_mem + 256 + 66] /* slice not recovered */);
         require(!(arg_1.0 - uint8(arg_1.0)));
-        var_5 = 1.staticcall(free_mem + 352, 128);
-        require(var_5 != 0);
-        var_6 = address(abi.decode(returndata, (uint256))) != 0;
+        var_1 = 1.staticcall(free_mem + 352, 128);
+        require(var_1 != 0);
+        var_2 = address(abi.decode(returndata, (uint256))) != 0;
         if (address(abi.decode(returndata, (uint256))) != 0) {
-            var_6 = unknown == address(abi.decode(returndata, (uint256)));
+            var_2 = unknown == address(abi.decode(returndata, (uint256)));
         }
-        require(var_6);
+        require(var_2);
         emit IncrementNonce(indexed: msg.sender, indexed: unknown, AUTHORIZATION_TYPEHASH);
-        storage_isAuthorized[unknown][AUTHORIZATION_TYPEHASH] = uint8(unknown != 0) | storage_isAuthorized[unknown][AUTHORIZATION_TYPEHASH];
+        storage_isAuthorized[unknown][AUTHORIZATION_TYPEHASH]_0 = uint8(unknown != 0);
         emit SetAuthorization(indexed: msg.sender, indexed: unknown, indexed: AUTHORIZATION_TYPEHASH, unknown != 0);
         return;
     }
 }
 
 function withdrawCollateral((address,address,address,address,uint256) arg_0, uint256 arg_1, address arg_2, address arg_3) // selector 0x8720316d {
-    var_1 = arg_2;
-    var_2 = keccak256(abi.encode(arg_0.0, arg_0.1, arg_0.2, arg_0.3, arg_0.4));
-    var_3 = free_mem;
+    var_1 = keccak256(abi.encode(arg_0.0, arg_0.1, arg_0.2, arg_0.3, arg_0.4));
     require(arg_3 != 0);
     require(0);
-    var_6 = (msg.sender != address((var_3))) ? (uint8(storage_isAuthorized[address((var_3))][msg.sender])) : (msg.sender == address((var_3)));
     internal_21(0, 5630);
-    var_8 = free_mem;
-    emit WithdrawCollateral(indexed: var_8, indexed: var_2, indexed: 0, msg.sender, arg_3);
+    var_2 = free_mem;
+    emit WithdrawCollateral(indexed: var_2, indexed: var_1, indexed: 0, msg.sender, arg_3);
     internal_43(free_mem, arg_3, free_mem, free_mem + 36 + 64, free_mem + 32);
     goto arg_1; // unresolved dynamic jump
     // unstructured: unresolved dynamic jump at block 0x3a9d to arg_1
@@ -461,15 +427,14 @@ function createMarket((address,address,address,address,uint256) arg_0) // select
     storage_8[var_1].m4 = mload(var_0 + 128);
     emit CreateMarket(indexed: var_1, address(arg_0.0), address(arg_0.1), address(arg_0.2), address(arg_0.3), mload(var_0 + 128));
     if (address(arg_0.3) != 0) {
-        var_2 = (free_mem + 4) + 352;
-        var_3 = address(arg_0.3).call.borrowRate(address(arg_0.1), address(arg_0.2), address(arg_0.3), mload(var_0 + 128), ...); // args not recovered
-        require(var_3 != 0);
-        if (var_3 != 0) {
-            var_4 = 32;
+        var_2 = address(arg_0.3).call.borrowRate(address(arg_0.1), address(arg_0.2), address(arg_0.3), mload(var_0 + 128), ...); // args not recovered
+        require(var_2 != 0);
+        if (var_2 != 0) {
+            var_3 = 32;
             if (32 > returndatasize()) {
-                var_4 = returndatasize();
+                var_3 = returndatasize();
             }
-            require(var_4 >= 32);
+            require(var_3 >= 32);
             return;
         } else {
             return;
@@ -489,58 +454,56 @@ function position(bytes32 arg_0, address arg_1) view // selector 0x93c52062 {
 }
 
 function supply((address,address,address,address,uint256) arg_0, uint256 arg_1, uint256 arg_2, address arg_3, bytes arg_4) // selector 0xa99aad89 {
-    // var_24 has no stack value on this path
-    var_24 = unknown;
-    // var_25 has no stack value on this path
-    var_25 = unknown;
+    // var_21 has no stack value on this path
+    var_21 = unknown;
+    // var_22 has no stack value on this path
+    var_22 = unknown;
     require(!msg.value);
     (var_0, var_1, var_2, var_3, var_4, var_5) = internal_16(msg.data.length, 0);
     var_6 = keccak256(mem[var_0..var_0 + 160] /* slice not recovered */);
     var_7 = free_mem;
     require(!var_7 ^ !var_6);
-    var_9 = free_mem;
+    var_8 = free_mem;
     internal_21(var_1, var_5);
-    if (var_9 != 0) {
-        var_10 = keccak256(mem[var_4..var_4 + 64] /* slice not recovered */);
-        internal_22(storage[var_10] >> 128, storage[var_10] & var_0, !var_7); // slot not recovered
-        var_23 = 0xffffffffffffffffffffffffffffffff;
-        var_24 = var_0;
-        var_25 = var_6;
+    if (var_8 != 0) {
+        var_9 = keccak256(mem[var_4..var_4 + 64] /* slice not recovered */);
+        internal_22(storage[var_9] >> 128, storage[var_9] & var_0, !var_7); // slot not recovered
+        var_20 = 0xffffffffffffffffffffffffffffffff;
+        var_21 = var_0;
+        var_22 = var_6;
     } else {
-        var_11 = var_10;
-        var_12 = internal_14(storage[var_11] >> 128, storage[var_11] & var_0, 32, var_1, var_2); // slot not recovered
-        var_23 = var_1;
-        var_24 = 32;
-        var_25 = var_12;
+        var_10 = keccak256(mem[var_4..var_4 + 64] /* slice not recovered */);
+        var_11 = internal_14(storage[var_10] >> 128, storage[var_10] & var_0, 32, var_1, var_2); // slot not recovered
+        var_20 = var_1;
+        var_21 = 32;
+        var_22 = var_11;
     }
-    var_13 = var_10;
-    var_14 = (storage_3[var_13].m0_0) + (var_25);
-    storage_3[var_13].m0_0 = var_14;
-    var_15 = uint128((var_25));
-    var_16 = var_10;
-    var_17 = uint128((storage[var_16] >> 128)) + uint128((var_15)); // slot not recovered
-    var_18 = uint128((var_25));
-    var_19 = keccak256(mem[var_2..var_2 + 64] /* slice not recovered */);
-    var_20 = uint128((storage[var_19] & var_17)) + uint128((var_18)); // slot not recovered
-    storage[var_19] = storage[var_19] | var_20 & var_17; // slot not recovered
-    emit Supply(indexed: var_0, indexed: msg.sender, indexed: var_23);
+    var_12 = keccak256(mem[var_4..var_4 + 64] /* slice not recovered */);
+    var_13 = (storage_3[var_12].m0_0) + (var_22);
+    storage_3[var_12].m0_0 = var_13;
+    var_14 = uint128((var_22));
+    var_15 = uint128((storage[var_12] >> 128)) + uint128((var_14)); // slot not recovered
+    var_16 = uint128((var_22));
+    var_17 = keccak256(mem[var_2..var_2 + 64] /* slice not recovered */);
+    var_18 = uint128((storage[var_17] & var_15)) + uint128((var_16)); // slot not recovered
+    storage[var_17] = storage[var_17] | var_18 & var_15; // slot not recovered
+    emit Supply(indexed: var_0, indexed: msg.sender, indexed: var_20);
     if (address(var_1) != 0) {
         require(extcodesize(msg.sender) != 0);
-        var_21 = ((free_mem + 4) + 31 & 0xffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffe0) + (free_mem + 4) + 96;
-        var_22 = msg.sender.call.onMorphoSupply(...); // args not recovered
-        require(var_22 != 0);
-        if (var_22 != 0) {
+        var_19 = msg.sender.call.onMorphoSupply(...); // args not recovered
+        require(var_19 != 0);
+        if (var_19 != 0) {
             if (var_2 != 0) {
                 revert();
             } else {
             }
         } else {
-            internal_29(var_25, address(this), msg.sender, var_23 & var_24);
+            internal_29(var_22, address(this), msg.sender, var_20 & var_21);
             return mem[free_mem..free_mem + 64]; // return data not recovered
         }
-        internal_29(var_25, address(this), msg.sender, var_23 & var_24);
+        internal_29(var_22, address(this), msg.sender, var_20 & var_21);
     } else {
-        internal_29(var_25, address(this), msg.sender, var_23 & var_24);
+        internal_29(var_22, address(this), msg.sender, var_20 & var_21);
         return mem[free_mem..free_mem + 64]; // return data not recovered
     }
     return mem[free_mem..free_mem + 64]; // return data not recovered
@@ -556,32 +519,32 @@ function liquidate((address,address,address,address,uint256) arg_0, address arg_
     var_4 = free_mem;
     require(!var_3 ^ !var_4);
     internal_21(0, arg_2);
-    var_6 = unknown.staticcall.price();
-    require(var_6 != 0);
-    var_8 = var_2;
-    if (var_6 != 0) {
-        var_9 = 32;
+    var_5 = unknown.staticcall.price();
+    require(var_5 != 0);
+    var_7 = var_2;
+    if (var_5 != 0) {
+        var_8 = 32;
         if (32 > returndatasize()) {
-            var_9 = returndatasize();
+            var_8 = returndatasize();
         }
-        if (var_9 < 32) {
+        if (var_8 < 32) {
             revert();
         } else {
-            var_8 = abi.decode(returndata, (uint256));
+            var_7 = abi.decode(returndata, (uint256));
             label_0x617:
-            internal_39(var_8, arg_1, 0, arg_2);
+            internal_39(var_7, arg_1, 0, arg_2);
         }
     } else {
         goto label_0x617;
     }
     if (true) {
-        var_7 = 0;
-        while (var_7 < 0x8c379a000000000000000000000000000000000000000000000000000000000) {
-            var_7 = 32 + phi_2fc6_14;
+        var_6 = 0;
+        while (var_6 < 0x8c379a000000000000000000000000000000000000000000000000000000000) {
+            var_6 = 32 + phi_2fc6_14;
         }
         revert(Error(string));
     } else {
-        goto var_8; // unresolved dynamic jump
+        goto var_7; // unresolved dynamic jump
     }
     // unresolved phi origins: phi_2fc6_14
     // unstructured: unresolved dynamic jump at block 0x2f47 to var_2
@@ -595,10 +558,9 @@ function flashLoan(address arg_0, uint256 arg_1, bytes arg_2) // selector 0xe023
     emit FlashLoan(indexed: msg.sender, indexed: address(var_0), arg_1);
     internal_42(arg_1, msg.sender, address(var_0));
     require(extcodesize(msg.sender) != 0);
-    var_4 = ((free_mem + 4) + 31 & 0xffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffe0) + (free_mem + 4) + 96;
-    var_5 = msg.sender.call.onMorphoFlashLoan(...); // args not recovered
-    require(var_5 != 0);
-    if (var_5 != 0) {
+    var_3 = msg.sender.call.onMorphoFlashLoan(...); // args not recovered
+    require(var_3 != 0);
+    if (var_3 != 0) {
         if (false) {
             revert();
         } else {
@@ -612,9 +574,8 @@ function flashLoan(address arg_0, uint256 arg_1, bytes arg_2) // selector 0xe023
 }
 
 function setFeeRecipient(address arg_0) // selector 0xe74b981b {
-    var_0 = arg_0;
-    var_1 = free_mem;
-    require(var_1 & 0xffffffffffffffffffffffff0000000000000000000000000000000000000000 != storage_feeRecipient);
+    var_0 = free_mem;
+    require(var_0 & 0xffffffffffffffffffffffff0000000000000000000000000000000000000000 != storage_feeRecipient);
     storage_feeRecipient = 0 | unknown;
     emit SetFeeRecipient(indexed: unknown);
     return mem[unknown..unknown + unknown]; // return data not recovered
@@ -625,7 +586,7 @@ function setAuthorization(address arg_0, bool arg_1) // selector 0xeecea000 {
     var_0 = arg_0;
     require(!(arg_1 - (arg_1 != 0)));
     require(arg_1 != 0 != uint8(storage_isAuthorized[msg.sender][address(var_0)]) != 0);
-    storage_isAuthorized[msg.sender][address(var_0)] = uint8(arg_1 != 0) | storage_isAuthorized[msg.sender][address(var_0)];
+    storage_isAuthorized[msg.sender][address(var_0)]_0 = uint8(arg_1 != 0);
     emit SetAuthorization(indexed: msg.sender, indexed: msg.sender, indexed: address(var_0), arg_1 != 0);
     return;
 }
@@ -693,55 +654,52 @@ function internal_21(uint256 param_0, uint256 param_1, uint256 param_2, uint256 
     if (!var_0) {
         return;
     } else {
-        var_20 = 64;
+        var_17 = 64;
         if (address(mload(param_3 + 96)) != 0) {
-            var_1 = (free_mem + 4) + 352;
-            var_2 = unknown.call.borrowRate(...); // args not recovered
-            require(var_2 != 0);
-            var_21 = 0;
-            if (var_2 != 0) {
-                var_22 = 32;
+            var_1 = unknown.call.borrowRate(...); // args not recovered
+            require(var_1 != 0);
+            var_18 = 0;
+            if (var_1 != 0) {
+                var_19 = 32;
                 if (32 > returndatasize()) {
-                    var_22 = returndatasize();
+                    var_19 = returndatasize();
                 }
-                require(var_22 >= 32);
-                var_21 = abi.decode(returndata, (uint256));
+                require(var_19 >= 32);
+                var_18 = abi.decode(returndata, (uint256));
                 label_0x345f:
-                var_3 = (var_21) * (var_0);
+                var_2 = (var_18) * (var_0);
             } else {
                 goto label_0x345f;
             }
-            var_4 = ((var_3)) * ((var_3));
-            var_5 = ((var_4) / 2e18) * ((phi_34b0_22));
-            var_6 = ((phi_34c7_20)) + ((phi_34c7_25 / 2e18));
-            var_7 = ((var_6)) + (((var_5) / 3e18));
-            var_8 = (storage_3[param_2].m1_0) * ((var_7));
-            var_9 = uint128(((var_8) / 1e18));
-            var_10 = uint128((storage_3[param_2].m1_0)) + uint128(((var_9)));
-            storage_3[param_2].m1_0 = uint128(var_10);
-            var_11 = uint128((((phi_34fb_21 / 1e18))));
-            var_12 = uint128((storage_3[param_2].m0_0)) + uint128(((var_11)));
-            storage_3[param_2].m0_0 = uint128(var_12);
+            var_3 = ((var_2)) * ((var_2));
+            var_4 = ((var_3) / 2e18) * ((phi_34b0_22));
+            var_5 = ((phi_34c7_20)) + ((phi_34c7_25 / 2e18));
+            var_6 = ((var_5)) + (((var_4) / 3e18));
+            var_7 = (storage_3[param_2].m1_0) * ((var_6));
+            var_8 = uint128(((var_7) / 1e18));
+            var_9 = uint128((storage_3[param_2].m1_0)) + uint128(((var_8)));
+            storage_3[param_2].m1_0 = uint128(var_9);
+            var_10 = uint128((((phi_34fb_21 / 1e18))));
+            var_11 = uint128((storage_3[param_2].m0_0)) + uint128(((var_10)));
+            storage_3[param_2].m0_0 = uint128(var_11);
             if (storage_3[param_2].m2_16 != 0) {
-                var_13 = ((((phi_3521_14)))) * (storage_3[param_2].m2_16);
-                var_14 = (storage_3[param_2].m0_0) - ((var_13) / 1e18);
-                var_15 = internal_14(storage_3[param_2].m0_16, var_14, phi_35bf_23 / 1e18, phi_35aa_14, 0xffffffffffffffffffffffffffffffffffffffff);
-                var_16 = (storage_2[param_2][address(storage_feeRecipient)].m0) + ((var_15));
-                storage_2[param_2][address(storage_feeRecipient)].m0 = var_16;
-                var_17 = uint128(((phi_35e1_14)));
-                var_18 = storage_3[param_2].m0_16 + uint128(((var_17)));
+                var_12 = ((((phi_3521_14)))) * (storage_3[param_2].m2_16);
+                var_13 = (storage_3[param_2].m0_0) - ((var_12) / 1e18);
+                var_14 = internal_14(storage_3[param_2].m0_16, var_13, phi_35bf_23 / 1e18, phi_35aa_14, 0xffffffffffffffffffffffffffffffffffffffff);
+                var_15 = (storage_2[param_2][address(storage_feeRecipient)].m0) + ((var_14));
+                storage_2[param_2][address(storage_feeRecipient)].m0 = var_15;
             }
             emit AccrueInterest(...); // event data not recovered
-            var_20 = 2;
+            var_17 = 2;
             label_0x33cf:
-            var_19 = keccak256(mem[3..3 + 0] /* slice not recovered */);
-            storage[var_19].m2 = storage[var_19].m2 | block.timestamp & var_20; // slot not recovered
+            var_16 = keccak256(mem[3..3 + 0] /* slice not recovered */);
+            storage[var_16].m2 = storage[var_16].m2 | block.timestamp & var_17; // slot not recovered
         } else {
             goto label_0x33cf;
         }
     }
     // unresolved phi origins: phi_34b0_22, phi_34c7_20, phi_34c7_25, phi_34fb_21
-    // unresolved phi origins: phi_3521_14, phi_35aa_14, phi_35bf_23, phi_35e1_14
+    // unresolved phi origins: phi_3521_14, phi_35aa_14, phi_35bf_23
 }
 
 // internal function at 0x7d4
@@ -782,15 +740,15 @@ function internal_31(uint256 param_0, uint256 param_1, uint256 param_2, uint256 
 
 // internal function at 0x3ab9
 function internal_29(uint256 param_0, uint256 param_1, uint256 param_2, uint256 param_3) internal {
-    var_1 = param_2.call.transferFrom(...); // args not recovered
-    var_2 = (!returndatasize()) ? (96) : (free_mem);
-    require(var_1);
-    var_4 = !mload(var_2);
-    if (mload(var_2) != 0) {
-        var_3 = mload((var_2 + 32));
-        var_4 = var_3;
+    var_0 = param_2.call.transferFrom(...); // args not recovered
+    var_1 = (!returndatasize()) ? (96) : (free_mem);
+    require(var_0);
+    var_3 = !mload(var_1);
+    if (mload(var_1) != 0) {
+        var_2 = mload((var_1 + 32));
+        var_3 = var_2;
     }
-    if (!var_4) {
+    if (!var_3) {
         require(0 < 0x8c379a000000000000000000000000000000000000000000000000000000000, Error(string));
         internal_31(0, free_mem, 0x8c379a000000000000000000000000000000000000000000000000000000000, free_mem, 32, free_mem, 32, unknown, unknown);
         return;
@@ -855,10 +813,6 @@ function internal_37(uint256 param_0, uint256 param_1, uint256 param_2) internal
 // internal function at 0x376d
 function internal_39(uint256 param_0, uint256 param_1, uint256 param_2, uint256 param_3) internal {
     internal_22(storage_3[param_2].m1_16, storage_3[param_2].m1_0, storage_2[param_2][address(param_1)].m1_0);
-    var_0 = keccak256(mem[64..64 + 1] /* slice not recovered */);
-    var_1 = var_0;
-    var_2 = (storage[var_1 + param_0] >> param_3) * (1e36); // slot not recovered
-    var_3 = (var_2 / 1e36) * (mload((var_2 / 1e36) + 128));
     goto address(param_1); // unresolved dynamic jump
 }
 
